@@ -1,0 +1,98 @@
+// pinup.wall daily precedent builder. Runs on GitHub Actions (see .github/workflows/build.yml).
+// 1. Refreshes the architect index from Wikidata.
+// 2. Carries over every architect wall already published on the live site.
+// 3. Builds the next batch: architects never built first, then the oldest.
+// 4. Writes site/data/index.json and site/data/a/<architect>.json, ready to deploy.
+// Only links and credits are stored: every image stays on Wikimedia or the museum's server.
+import fs from "node:fs/promises";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const PWEngine = require("./engine.js");
+
+const SITE = process.env.SITE_URL || "https://pinup-wall.pages.dev";
+const OUT = "site/data";
+const BATCH = +process.env.BATCH || 150;
+const MAX_MS = (+process.env.MAX_MIN || 300) * 60e3;
+const UA = "pinup-wall-builder/1.0 (https://pinup-wall.pages.dev; architecture pin-up site)";
+const t0 = Date.now();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const log = (...a) => console.log(`[${((Date.now() - t0) / 60e3).toFixed(1)}m]`, ...a);
+
+// Polite fetch: identifies itself, backs off on rate limits and on Wikimedia's maxlag signal.
+async function get(u, o = {}) {
+  for (let t = 0; t < 5; t++) {
+    try {
+      const r = await fetch(u, { ...o, headers: { "User-Agent": UA, "Api-User-Agent": UA, ...(o.headers || {}) } });
+      if (r.ok) {
+        const j = await r.json();
+        if (j && j.error && j.error.code === "maxlag") { await sleep(5000 * (t + 1)); continue; }
+        return j;
+      }
+      if (r.status === 429 || r.status >= 500) await sleep(4000 * (t + 1));
+      else return {};
+    } catch (e) { await sleep(1500 * (t + 1)); }
+  }
+  return {};
+}
+const ENT = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const txt = h => String(h || "").replace(/<[^>]*>/g, " ")
+  .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : +e.slice(1)) : (ENT[e.toLowerCase()] ?? m))
+  .replace(/\s+/g, " ").trim();
+const E = PWEngine({ get, txt });
+const pull = async p => { try { const r = await fetch(SITE + "/" + p + "?b=" + t0); if (r.ok) return await r.json(); } catch (e) {} return null; };
+
+await fs.mkdir(OUT + "/a", { recursive: true });
+
+// 1. Index
+log("Building the architect index…");
+let idx = await E.buildIndex();
+const prev = await pull("data/index.json");
+if (!idx.arch.length) {
+  if (!prev) throw new Error("Wikidata gave no architects and there is no previous index.");
+  log("Wikidata gave no architects; keeping the previous index.");
+  idx = { arch: prev.arch.map(a => ({ ...a })), hero: prev.hero };
+}
+const old = new Map((prev && prev.arch || []).map(a => [a.k, a]));
+log(`${idx.arch.length} architects, ${Object.keys(idx.hero).length} with a cover.`);
+
+// 2. Carry over published walls
+const carried = [...old.values()].filter(a => a.b && idx.arch.some(x => x.k === a.k));
+let nc = 0;
+await Promise.all([...Array(12)].map(async () => {
+  while (carried.length) {
+    const a = carried.pop(), d = await pull("data/a/" + a.k + ".json");
+    if (d && d.sheets) { await fs.writeFile(`${OUT}/a/${a.k}.json`, JSON.stringify(d)); nc++; }
+    else old.set(a.k, { ...a, b: 0 });
+  }
+}));
+log(`Carried over ${nc} published architects.`);
+
+// 3. Build the next batch
+const state = new Map(idx.arch.map(a => { const o = old.get(a.k) || {}; return [a.k, { b: o.b || 0, dn: o.dn, dh: o.dh || null }]; }));
+const order = idx.arch.slice().sort((x, y) => (state.get(x.k).b || 0) - (state.get(y.k).b || 0)).slice(0, BATCH);
+let built = 0, drawings = 0;
+await Promise.all([0, 1, 2].map(async () => {
+  while (order.length && Date.now() - t0 < MAX_MS) {
+    const a = order.shift();
+    try {
+      const doc = await E.buildArchitect(a.q, a.n, { title: a.n, year: a.y, blurb: a.d ? a.d.charAt(0).toUpperCase() + a.d.slice(1) + "." : "" });
+      await fs.writeFile(`${OUT}/a/${a.k}.json`, JSON.stringify(doc));
+      const first = doc.sheets.find(s => /^Drawing/.test(s.s));
+      state.set(a.k, { b: Date.now(), dn: doc.dn, dh: first || null });
+      built++; drawings += doc.dn;
+      log(`${a.n}: ${doc.dn} drawings on ${new Set(doc.sheets.map(s => s.g)).size} walls`);
+    } catch (e) { log(`${a.n}: failed (${e.message})`); }
+  }
+}));
+
+// 4. Index file: a drawing as the cover wherever one exists, drawing-rich architects first on the site.
+const hero = {};
+for (const a of idx.arch) {
+  const s = state.get(a.k);
+  if (s.dh) hero[a.q] = { b: s.dh.g, g: s.dh.g, s: s.dh.s, src: s.dh.src, full: s.dh.full, w: s.dh.w, h: s.dh.h, credit: s.dh.credit };
+  else if (idx.hero[a.q]) hero[a.q] = idx.hero[a.q];
+}
+const arch = idx.arch.map(a => { const s = state.get(a.k); return { ...a, ...(s.b ? { b: s.b } : {}), ...(s.dn != null ? { dn: s.dn } : {}), ...(s.dh ? { dh: s.dh } : {}) }; });
+await fs.writeFile(`${OUT}/index.json`, JSON.stringify({ built: Date.now(), arch, hero }));
+const total = arch.filter(a => a.b).length;
+log(`Built ${built} architects (${drawings} drawings). ${total} of ${arch.length} architects now have walls.`);
