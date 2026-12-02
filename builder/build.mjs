@@ -208,6 +208,14 @@ await fs.writeFile(`${S_DIR}/meta.json`, JSON.stringify(meta));
 return log(`Survey: ${sw} new walls this run; ${meta.walls} survey walls in ${all.length} collections.`);
 }
 
+// The CLIP tagger, loaded once per run.
+let tagP = null;
+const getTagger = () => tagP || (tagP = (async () => { const T = await import("@huggingface/transformers"), { makeTagger } = await import("./tagger.mjs"); return { T, tagger: await makeTagger(T) }; })());
+
+// Instagram highlights: student posts found under architecture hashtags, reviewed in a GitHub issue, shown as embeds.
+try { const { igRun } = await import("./instagram.mjs"); let tg = {}; if (process.env.IG_ACCESS_TOKEN) { try { tg = await getTagger(); } catch (e) {} }
+  await igRun({ OUT, pull, log, UA, T: tg.T, tagger: tg.tagger }); } catch (e) { log("Instagram step failed: " + e.message); }
+
 // 4. Image tags: look at the images themselves (CLIP), covers of every wall first, then up to 4 sheets a wall.
 if (TAG_MS > 0) {
   const tEnd = Math.min(Date.now() + TAG_MS, t0 + MAX_MS - 20 * 60e3);
@@ -221,8 +229,7 @@ if (TAG_MS > 0) {
   const queue = [...new Set(covers.concat(rest))].filter(s => !TAGS.has(s));
   log(`Tagging: ${queue.length} images waiting (${TAGS.size} already tagged).`);
   try {
-    const T = await import("@huggingface/transformers"), { makeTagger } = await import("./tagger.mjs");
-    const tagger = await makeTagger(T); let n = 0, bad = 0;
+    const { T, tagger } = await getTagger(); let n = 0, bad = 0;
     await Promise.all([0, 1, 2].map(async () => {
       while (queue.length && Date.now() < tEnd) {
         const src = queue.shift();

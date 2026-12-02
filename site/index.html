@@ -220,7 +220,8 @@ mark{background:none;color:var(--ink);box-shadow:inset 0 -.45em 0 color-mix(in s
 @media(max-width:600px){.grid{columns:2;column-gap:12px}.board{columns:2}.favs{columns:2}.card .ttl{font-size:14px}
   .sh-row{grid-template-columns:60px minmax(0,1fr) 44px}.sh-row .sz,.sh-row .wh{grid-column:2/3}}
 @media(prefers-reduced-motion:reduce){.stage img.anim,.poster img{transition:none}}
-.xbar{margin:18px auto 0;max-width:1200px;padding:0 16px}</style>
+.xbar{margin:18px auto 0;max-width:1200px;padding:0 16px}.iggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;align-items:start}.igcard{margin:0;min-width:0}
+</style>
 <style>#newBtn,#meChip,[data-act="newProject"],[data-act="editProfile"],[data-act="startProfile"],[data-act="finder"],#bmk,.heart,[data-save]{display:none!important}
 .ro{position:sticky;top:0;z-index:50;display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;padding:8px 16px;font-size:13px;background:#111;color:#fff}.ro a{color:#fff;font-weight:600}</style><script>
 async function pwDrawings(){const L=await (await fetch("precdraw_list.json")).json(),all=[];for(const [a,arr] of Object.entries(L))for(const [f,b] of arr)all.push({a,f,b,k:"File:"+decodeURIComponent(f).replace(/_/g," ")});
@@ -483,6 +484,8 @@ window.pwLive.find=async qts=>{await tagsReady;const want=[];
   for(const id of TG.tags){if(TG.got.has(id))continue;const ws=(id+" "+(TG.words[id]||"")).toLowerCase().split(/\s+/);
     if(qts.some(q=>q.length>2&&ws.some(w=>w===q||w.startsWith(q)||q.startsWith(w)&&w.length>3)))want.push(id)}
   for(const id of want.slice(0,4)){TG.got.add(id);const d=await pre("data/tags/idx/"+id+".json");if(d&&d.arch)merge(d)}};
+// Instagram highlights (embeds only; approved by the owner in the builder's GitHub review issue).
+pre("data/ig/posts.json").then(d=>{if(d&&Array.isArray(d.posts)&&d.posts.length){window.PWIG=d.posts;emit()}});
 // Survey collections (HABS/HAER, Commons drawing archives), listed in pages; more load as people browse.
 const SV={meta:null,next:0,busy:false};
 async function moreSurvey(){if(SV.busy)return;if(!SV.meta)SV.meta=await pre("data/survey/meta.json");if(!SV.meta||SV.next>=SV.meta.pages)return;
@@ -721,8 +724,8 @@ function draw(){
   $("#newBtn").hidden=!(S.uid&&S.db&&S.canWrite!==false);
   const chip=$("#meChip");chip.hidden=!hasMe;if(hasMe)chip.innerHTML=avatar(S.uid,36);
   if(wallCtl){wallCtl.destroy();wallCtl=null}
-  const fn={student:vFeed,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
-  const EX={feed:1,student:1,search:1,precedents:1,archive:1}[v.v];
+  const fn={student:vFeed,instagram:vIG,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
+  const EX={feed:1,student:1,search:1,precedents:1,archive:1,instagram:1}[v.v];
   app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
   app.querySelectorAll("[data-xsrc]").forEach(b=>b.onclick=()=>{S.q="";$("#q").value="";S.lim=60;go({v:b.dataset.xsrc})});
@@ -779,9 +782,14 @@ function suggest(){if(!S.uid)return[];const f=myFollows(),mine=S.crits.get(S.uid
 
 /* ---------- explore: one tab for the feed, search, precedents and the archive ---------- */
 function exploreBar(v){const on=k=>k==="feed"?(v.v==="feed"):v.v===k;const q=S.q.trim();
-  return `<div class="xbar"><div class="seg" role="group" aria-label="Show">${[["feed","All"],["student","Student work"],["precedents","Precedents"],["archive","Archive"]].map(([k,l])=>`<button data-xsrc="${k}" aria-pressed="${!q&&on(k)}">${l}</button>`).join("")}</div>${q&&v.v==="search"?`<p class="mono mute" style="text-align:center;font-size:12px;margin:8px 0 0">[ searching everything · <button class="link" data-xsrc="feed">clear</button> ]</p>`:""}</div>`}
+  return `<div class="xbar"><div class="seg" role="group" aria-label="Show">${[["feed","All"],["student","Student work"],...(window.PWIG&&PWIG.length?[["instagram","From Instagram"]]:[]),["precedents","Precedents"],["archive","Archive"]].map(([k,l])=>`<button data-xsrc="${k}" aria-pressed="${!q&&on(k)}">${l}</button>`).join("")}</div>${q&&v.v==="search"?`<p class="mono mute" style="text-align:center;font-size:12px;margin:8px 0 0">[ searching everything · <button class="link" data-xsrc="feed">clear</button> ]</p>`:""}</div>`}
 function precStrip(){const as=[...S.precArch.values()].sort((a,b)=>(b.dn||0)-(a.dn||0)||String(a.title).localeCompare(String(b.title))).slice(0,10);if(as.length<3)return "";
   return `<section class="sec" style="margin-top:48px"><div class="sec-h"><h2>Precedents to draw from</h2><button class="link" data-xsrc="precedents">All precedents</button></div><div class="grid">${as.map(archCard).join("")}</div></section>`}
+function vIG(){const ps=window.PWIG||[],lim=S.lim||60;
+  if(ps.length&&!window.instgrm&&!document.getElementById("ig-embed")){const sc=document.createElement("script");sc.id="ig-embed";sc.async=true;sc.src="https://www.instagram.com/embed.js";document.body.appendChild(sc)}
+  setTimeout(()=>{try{window.instgrm&&instgrm.Embeds.process()}catch(e){}},60);
+  return `<div class="head"><div class="mono mute">[ From Instagram ]</div><h1 class="doto">From Instagram</h1><p class="lede">Student projects shared on Instagram under architecture hashtags, picked by pinup.wall. Each post is shown through Instagram's own embed: it stays on the student's account, credited and linked, and disappears here if they delete it. Want yours taken down or turned into a full wall? Message pinup.wall on Instagram.</p></div>
+  ${ps.length?`<div class="iggrid">${ps.slice(0,lim).map(p=>`<figure class="igcard"><blockquote class="instagram-media" data-instgrm-permalink="${esc(p.permalink)}" data-instgrm-version="14" style="margin:0;max-width:540px;min-width:260px;width:100%"><a href="${esc(p.permalink)}" target="_blank" rel="noopener">View this post on Instagram</a></blockquote><figcaption class="mono mute" style="font-size:11px;margin-top:6px">${(p.tags||[]).slice(0,4).map(esc).join(" · ")}${p.tag?` · found under #${esc(p.tag)}`:""}</figcaption></figure>`).join("")}</div>${ps.length>lim?`<div style="text-align:center;margin:24px 0"><button class="btn" data-xmore>Show more</button></div>`:""}`:`<p class="mute">Nothing here yet.</p>`}`}
 function vFeed(){
   let ps=allProjects();
   if(!S.db||(!ps.length&&!S.ready))ps=S.db?[]:[{...SAMPLE,owner:"sample"}];

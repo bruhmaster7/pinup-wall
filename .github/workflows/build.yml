@@ -15,6 +15,7 @@ on:
 permissions:
   contents: read
   actions: write
+  issues: write
 
 concurrency:
   group: build-precedents
@@ -36,6 +37,9 @@ jobs:
         env:
           BATCH: ${{ inputs.batch || '600' }}
           MAX_MIN: "290"
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: a1d7f35aa9e0b3af722eeb8c310156a9
       - name: Deploy to Cloudflare Pages
