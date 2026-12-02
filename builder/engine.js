@@ -144,5 +144,65 @@ async function buildArchitect(q,name,meta,onProgress){meta=meta||{};
 // 4. A quick count of an architect's drawings (one search), for ordering the index before a full build.
 async function probe(name){const ds=await archDrawings(name);const x=ds[0];return {n:ds.length,h:x?drawingSheet(x,"Drawings and studies"):null}}
 
-return {slug,buildIndex,buildArchitect,probe}}
+// 5. Survey collections, building-first (public domain first).
+// HABS/HAER: the Historic American Buildings Survey and Historic American Engineering Record, public domain,
+// on Commons as "<Building>, <place> HABS <code> (sheet 1 of N)". Every set with 5+ sheets becomes a wall.
+const US={AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"District of Columbia",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming",PR:"Puerto Rico",VI:"U.S. Virgin Islands",GU:"Guam"};
+const SETRE=/^File:(.+?)\s+(HABS|HAER)\s+([A-Z][A-Z.]*,[^\s(]*)\s*\(sheet\s+1\s+of\s+(\d+)\)/i;
+async function surveySets(kind){const seen=new Map();
+  for(const sort of ["create_timestamp_asc","create_timestamp_desc"])for(let off=0;off<10000;off+=500){
+    const r=await api({action:"query",list:"search",srnamespace:"6",srsearch:`"sheet 1 of" ${kind}`,srlimit:"500",sroffset:String(off),srsort:sort,srprop:""});
+    const hits=(r.query&&r.query.search)||[];if(!hits.length)break;
+    for(const h of hits){const m=h.title.match(SETRE);if(!m)continue;const n=+m[4];if(n<5)continue;const code=m[2].toUpperCase()+" "+m[3];if(seen.has(code))continue;
+      const parts=m[1].split(/,\s*/),st=(m[1].match(/,\s*([A-Z]{2})\s*$/)||[])[1]||"";
+      seen.set(code,{code,kind:m[2].toUpperCase(),n,name:parts[0].slice(0,90),place:parts.slice(1).join(", ").slice(0,120),st})}
+    if(hits.length<500)break}
+  return [...seen.values()]}
+async function surveyWall(set){const r=await api({action:"query",generator:"search",gsrnamespace:"6",gsrsearch:`"${set.code}" sheet`,gsrlimit:"60",...IP});const out=[];
+  for(const p of (r.query&&r.query.pages)||[]){if(!p.title.includes(set.code.split(" ")[1].split(",")[0]))continue;const m=p.title.match(/\(sheet\s+(\d+)\s+of\s+(\d+)\)/i);if(!m)continue;
+    const x=sheetOf(p,{draw:true});if(!x)continue;x.no=+m[1];x.name=`${set.name}, sheet ${m[1]} of ${m[2]}`;out.push(x)}
+  out.sort((a,b)=>a.no-b.no);const uniq=[];for(const x of out)if(!uniq.some(y=>y.no===x.no))uniq.push(x);
+  const g=set.name;return {g,place:set.place,sheets:uniq.slice(0,20).map(x=>({...drawingSheet(x,g),s:("Drawing · "+(set.kind==="HAER"?"HAER":"HABS")+" measured drawing · "+x.name).slice(0,120)}))}}
+
+// Commons drawing folders: "Plans of X", "Drawings of X", ... with 5+ files, where Wikidata confirms X is a building.
+const FOLDERS=["Plans of ","Floor plans of ","Architectural drawings of ","Drawings of ","Elevations of ","Sections of ","HABS drawings of ","Architectural models of "];
+const NOTX=/\b(aircraft|airplanes?|ships?|boats?|locomotives?|trains?|cars?|vehicles?|animals?|birds?|insects?|plants?|flowers?|people|men|women|children|portraits?|maps?|coins?|weapons?|guns?|cannons?|costumes?|machines?|engines?|furniture|ornaments?|anatomy|horses?|dogs?|cats?|fish)\b/i;
+async function folderCandidates(){const by=new Map();
+  for(const pre of FOLDERS){let cont=null,pages=0;do{const r=await api({action:"query",list:"allcategories",acprefix:pre,acprop:"size",aclimit:"500",...(cont?{accontinue:cont}:{})});
+      for(const c of (r.query&&r.query.allcategories)||[]){const name=c.category.slice(pre.length).trim();if((c.files||0)<3||!name||NOTX.test(name)||/^(buildings|houses|churches|castles|the )/i.test(name))continue;
+        const o=by.get(name)||{name,cats:[],files:0};o.cats.push("Category:"+c.category);o.files+=c.files||0;by.set(name,o)}
+      cont=r.continue&&r.continue.accontinue;pages++}while(cont&&pages<60)}
+  const cand=[...by.values()].filter(o=>o.files>=5);
+  // Keep only folders whose subject is an architectural structure on Wikidata.
+  const keep=[];for(let i=0;i<cand.length;i+=45){const chunk=cand.slice(i,i+45);
+    const pr=await api({action:"query",prop:"pageprops",ppprop:"wikibase_item",titles:chunk.map(o=>"Category:"+o.name).join("|")});
+    const norm={};for(const n of (pr.query&&pr.query.normalized)||[])norm[n.to]=n.from;const qOf={};
+    for(const p of (pr.query&&pr.query.pages)||[]){const q=p.pageprops&&p.pageprops.wikibase_item;if(q)qOf[(norm[p.title]||p.title).slice(9)]=q}
+    // Folders not linked from Commons: use the folder's parent category (usually the building's own), via its
+    // Wikidata link or, failing that, the item whose Commons category (P373) has that name.
+    const miss=chunk.filter(o=>!qOf[o.name]);
+    if(miss.length){const pc=await api({action:"query",prop:"categories",clshow:"!hidden",cllimit:"max",titles:miss.map(o=>o.cats[0]).join("|")});const parOf={};
+      for(const p of (pc.query&&pc.query.pages)||[]){const o=miss.find(m=>m.cats[0]===p.title);if(!o)continue;
+        const par=(p.categories||[]).map(c=>c.title).filter(t=>!/^Category:(Plans|Floor plans|Drawings|Architectural drawings|Elevations|Sections|Models|Architectural models|HABS drawings) (of|by|in)\b/i.test(t)&&!/Historic American|Survey|by (country|century|architect)|Historic District/i.test(t));
+        if(par[0])parOf[o.name]=par[0]}
+      const pts=[...new Set(Object.values(parOf))];
+      if(pts.length){const pp=await api({action:"query",prop:"pageprops",ppprop:"wikibase_item",titles:pts.join("|")});const qq={};for(const p of (pp.query&&pp.query.pages)||[])if(p.pageprops&&p.pageprops.wikibase_item)qq[p.title]=p.pageprops.wikibase_item;
+        const nolink=pts.filter(t=>!qq[t]).map(t=>t.slice(9));if(nolink.length){const rs=await sparql(`SELECT ?i ?c WHERE {VALUES ?c {${nolink.map(n=>JSON.stringify(n)).join(" ")}} ?i wdt:P373 ?c.}`);for(const r of rs)qq["Category:"+r.c.value]=qid(r.i.value)}
+        for(const [n,t] of Object.entries(parOf))if(qq[t])qOf[n]=qq[t]}}
+    let qs=Object.values(qOf);if(!qs.length)continue;
+    // Category items often point at the topic item (P301); resolve, then test "instance of architectural structure".
+    const ents=(await wd({action:"wbgetentities",ids:qs.join("|"),props:"claims"})).entities||{};const topic={};
+    for(const [q,e] of Object.entries(ents)){const t=(((e.claims||{}).P301||[])[0]||{}).mainsnak;topic[q]=t&&t.datavalue&&t.datavalue.value&&t.datavalue.value.id||q}
+    const tq=[...new Set(Object.values(topic))];
+    const rows=await sparql(`SELECT DISTINCT ?i ?iLabel ?placeLabel ?countryLabel WHERE {VALUES ?i {${tq.map(q=>"wd:"+q).join(" ")}} ?i wdt:P31/wdt:P279* wd:Q811979. OPTIONAL{?i wdt:P131 ?place} OPTIONAL{?i wdt:P17 ?country} SERVICE wikibase:label{bd:serviceParam wikibase:language "${LANG}"}}`);
+    const ok=new Map();for(const r of rows){const q=qid(r.i.value);if(!ok.has(q))ok.set(q,{label:r.iLabel&&r.iLabel.value,place:[r.placeLabel&&r.placeLabel.value,r.countryLabel&&r.countryLabel.value].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(", "),country:r.countryLabel&&r.countryLabel.value||""})}
+    for(const o of chunk){const q=qOf[o.name],t=q&&topic[q],hit=t&&ok.get(t);if(hit)keep.push({...o,q:t,label:hit.label&&!/^Q\d+$/.test(hit.label)?hit.label:o.name,place:hit.place,country:hit.country||"Elsewhere"})}}
+  return keep}
+async function folderWall(o){const out=[];
+  for(const c of o.cats){const r=await files({generator:"categorymembers",gcmtitle:c,gcmtype:"file",gcmlimit:"80"},{draw:!/models/i.test(c),model:/models/i.test(c),score:5});
+    for(const x of r)if(!x.art&&!out.some(y=>y.title===x.title))out.push(x);if(out.length>=30)break}
+  const pd=x=>/public domain|^pd|cc0/i.test(x.credit.licence)?1:0;out.sort((a,b)=>pd(b)-pd(a));
+  const g=o.label.slice(0,90);return {g,place:o.place,sheets:out.slice(0,20).map(x=>drawingSheet(x,g))}}
+
+return {slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,folderCandidates,folderWall,US}}
 if(typeof module!=="undefined"&&module.exports)module.exports=PWEngine;

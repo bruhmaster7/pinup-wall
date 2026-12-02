@@ -380,7 +380,67 @@ async function buildArchitect(q,name,meta,onProgress){meta=meta||{};
 // 4. A quick count of an architect's drawings (one search), for ordering the index before a full build.
 async function probe(name){const ds=await archDrawings(name);const x=ds[0];return {n:ds.length,h:x?drawingSheet(x,"Drawings and studies"):null}}
 
-return {slug,buildIndex,buildArchitect,probe}}
+// 5. Survey collections, building-first (public domain first).
+// HABS/HAER: the Historic American Buildings Survey and Historic American Engineering Record, public domain,
+// on Commons as "<Building>, <place> HABS <code> (sheet 1 of N)". Every set with 5+ sheets becomes a wall.
+const US={AL:"Alabama",AK:"Alaska",AZ:"Arizona",AR:"Arkansas",CA:"California",CO:"Colorado",CT:"Connecticut",DE:"Delaware",DC:"District of Columbia",FL:"Florida",GA:"Georgia",HI:"Hawaii",ID:"Idaho",IL:"Illinois",IN:"Indiana",IA:"Iowa",KS:"Kansas",KY:"Kentucky",LA:"Louisiana",ME:"Maine",MD:"Maryland",MA:"Massachusetts",MI:"Michigan",MN:"Minnesota",MS:"Mississippi",MO:"Missouri",MT:"Montana",NE:"Nebraska",NV:"Nevada",NH:"New Hampshire",NJ:"New Jersey",NM:"New Mexico",NY:"New York",NC:"North Carolina",ND:"North Dakota",OH:"Ohio",OK:"Oklahoma",OR:"Oregon",PA:"Pennsylvania",RI:"Rhode Island",SC:"South Carolina",SD:"South Dakota",TN:"Tennessee",TX:"Texas",UT:"Utah",VT:"Vermont",VA:"Virginia",WA:"Washington",WV:"West Virginia",WI:"Wisconsin",WY:"Wyoming",PR:"Puerto Rico",VI:"U.S. Virgin Islands",GU:"Guam"};
+const SETRE=/^File:(.+?)\s+(HABS|HAER)\s+([A-Z][A-Z.]*,[^\s(]*)\s*\(sheet\s+1\s+of\s+(\d+)\)/i;
+async function surveySets(kind){const seen=new Map();
+  for(const sort of ["create_timestamp_asc","create_timestamp_desc"])for(let off=0;off<10000;off+=500){
+    const r=await api({action:"query",list:"search",srnamespace:"6",srsearch:`"sheet 1 of" ${kind}`,srlimit:"500",sroffset:String(off),srsort:sort,srprop:""});
+    const hits=(r.query&&r.query.search)||[];if(!hits.length)break;
+    for(const h of hits){const m=h.title.match(SETRE);if(!m)continue;const n=+m[4];if(n<5)continue;const code=m[2].toUpperCase()+" "+m[3];if(seen.has(code))continue;
+      const parts=m[1].split(/,\s*/),st=(m[1].match(/,\s*([A-Z]{2})\s*$/)||[])[1]||"";
+      seen.set(code,{code,kind:m[2].toUpperCase(),n,name:parts[0].slice(0,90),place:parts.slice(1).join(", ").slice(0,120),st})}
+    if(hits.length<500)break}
+  return [...seen.values()]}
+async function surveyWall(set){const r=await api({action:"query",generator:"search",gsrnamespace:"6",gsrsearch:`"${set.code}" sheet`,gsrlimit:"60",...IP});const out=[];
+  for(const p of (r.query&&r.query.pages)||[]){if(!p.title.includes(set.code.split(" ")[1].split(",")[0]))continue;const m=p.title.match(/\(sheet\s+(\d+)\s+of\s+(\d+)\)/i);if(!m)continue;
+    const x=sheetOf(p,{draw:true});if(!x)continue;x.no=+m[1];x.name=`${set.name}, sheet ${m[1]} of ${m[2]}`;out.push(x)}
+  out.sort((a,b)=>a.no-b.no);const uniq=[];for(const x of out)if(!uniq.some(y=>y.no===x.no))uniq.push(x);
+  const g=set.name;return {g,place:set.place,sheets:uniq.slice(0,20).map(x=>({...drawingSheet(x,g),s:("Drawing · "+(set.kind==="HAER"?"HAER":"HABS")+" measured drawing · "+x.name).slice(0,120)}))}}
+
+// Commons drawing folders: "Plans of X", "Drawings of X", ... with 5+ files, where Wikidata confirms X is a building.
+const FOLDERS=["Plans of ","Floor plans of ","Architectural drawings of ","Drawings of ","Elevations of ","Sections of ","HABS drawings of ","Architectural models of "];
+const NOTX=/\b(aircraft|airplanes?|ships?|boats?|locomotives?|trains?|cars?|vehicles?|animals?|birds?|insects?|plants?|flowers?|people|men|women|children|portraits?|maps?|coins?|weapons?|guns?|cannons?|costumes?|machines?|engines?|furniture|ornaments?|anatomy|horses?|dogs?|cats?|fish)\b/i;
+async function folderCandidates(){const by=new Map();
+  for(const pre of FOLDERS){let cont=null,pages=0;do{const r=await api({action:"query",list:"allcategories",acprefix:pre,acprop:"size",aclimit:"500",...(cont?{accontinue:cont}:{})});
+      for(const c of (r.query&&r.query.allcategories)||[]){const name=c.category.slice(pre.length).trim();if((c.files||0)<3||!name||NOTX.test(name)||/^(buildings|houses|churches|castles|the )/i.test(name))continue;
+        const o=by.get(name)||{name,cats:[],files:0};o.cats.push("Category:"+c.category);o.files+=c.files||0;by.set(name,o)}
+      cont=r.continue&&r.continue.accontinue;pages++}while(cont&&pages<60)}
+  const cand=[...by.values()].filter(o=>o.files>=5);
+  // Keep only folders whose subject is an architectural structure on Wikidata.
+  const keep=[];for(let i=0;i<cand.length;i+=45){const chunk=cand.slice(i,i+45);
+    const pr=await api({action:"query",prop:"pageprops",ppprop:"wikibase_item",titles:chunk.map(o=>"Category:"+o.name).join("|")});
+    const norm={};for(const n of (pr.query&&pr.query.normalized)||[])norm[n.to]=n.from;const qOf={};
+    for(const p of (pr.query&&pr.query.pages)||[]){const q=p.pageprops&&p.pageprops.wikibase_item;if(q)qOf[(norm[p.title]||p.title).slice(9)]=q}
+    // Folders not linked from Commons: use the folder's parent category (usually the building's own), via its
+    // Wikidata link or, failing that, the item whose Commons category (P373) has that name.
+    const miss=chunk.filter(o=>!qOf[o.name]);
+    if(miss.length){const pc=await api({action:"query",prop:"categories",clshow:"!hidden",cllimit:"max",titles:miss.map(o=>o.cats[0]).join("|")});const parOf={};
+      for(const p of (pc.query&&pc.query.pages)||[]){const o=miss.find(m=>m.cats[0]===p.title);if(!o)continue;
+        const par=(p.categories||[]).map(c=>c.title).filter(t=>!/^Category:(Plans|Floor plans|Drawings|Architectural drawings|Elevations|Sections|Models|Architectural models|HABS drawings) (of|by|in)\b/i.test(t)&&!/Historic American|Survey|by (country|century|architect)|Historic District/i.test(t));
+        if(par[0])parOf[o.name]=par[0]}
+      const pts=[...new Set(Object.values(parOf))];
+      if(pts.length){const pp=await api({action:"query",prop:"pageprops",ppprop:"wikibase_item",titles:pts.join("|")});const qq={};for(const p of (pp.query&&pp.query.pages)||[])if(p.pageprops&&p.pageprops.wikibase_item)qq[p.title]=p.pageprops.wikibase_item;
+        const nolink=pts.filter(t=>!qq[t]).map(t=>t.slice(9));if(nolink.length){const rs=await sparql(`SELECT ?i ?c WHERE {VALUES ?c {${nolink.map(n=>JSON.stringify(n)).join(" ")}} ?i wdt:P373 ?c.}`);for(const r of rs)qq["Category:"+r.c.value]=qid(r.i.value)}
+        for(const [n,t] of Object.entries(parOf))if(qq[t])qOf[n]=qq[t]}}
+    let qs=Object.values(qOf);if(!qs.length)continue;
+    // Category items often point at the topic item (P301); resolve, then test "instance of architectural structure".
+    const ents=(await wd({action:"wbgetentities",ids:qs.join("|"),props:"claims"})).entities||{};const topic={};
+    for(const [q,e] of Object.entries(ents)){const t=(((e.claims||{}).P301||[])[0]||{}).mainsnak;topic[q]=t&&t.datavalue&&t.datavalue.value&&t.datavalue.value.id||q}
+    const tq=[...new Set(Object.values(topic))];
+    const rows=await sparql(`SELECT DISTINCT ?i ?iLabel ?placeLabel ?countryLabel WHERE {VALUES ?i {${tq.map(q=>"wd:"+q).join(" ")}} ?i wdt:P31/wdt:P279* wd:Q811979. OPTIONAL{?i wdt:P131 ?place} OPTIONAL{?i wdt:P17 ?country} SERVICE wikibase:label{bd:serviceParam wikibase:language "${LANG}"}}`);
+    const ok=new Map();for(const r of rows){const q=qid(r.i.value);if(!ok.has(q))ok.set(q,{label:r.iLabel&&r.iLabel.value,place:[r.placeLabel&&r.placeLabel.value,r.countryLabel&&r.countryLabel.value].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(", "),country:r.countryLabel&&r.countryLabel.value||""})}
+    for(const o of chunk){const q=qOf[o.name],t=q&&topic[q],hit=t&&ok.get(t);if(hit)keep.push({...o,q:t,label:hit.label&&!/^Q\d+$/.test(hit.label)?hit.label:o.name,place:hit.place,country:hit.country||"Elsewhere"})}}
+  return keep}
+async function folderWall(o){const out=[];
+  for(const c of o.cats){const r=await files({generator:"categorymembers",gcmtitle:c,gcmtype:"file",gcmlimit:"80"},{draw:!/models/i.test(c),model:/models/i.test(c),score:5});
+    for(const x of r)if(!x.art&&!out.some(y=>y.title===x.title))out.push(x);if(out.length>=30)break}
+  const pd=x=>/public domain|^pd|cc0/i.test(x.credit.licence)?1:0;out.sort((a,b)=>pd(b)-pd(a));
+  const g=o.label.slice(0,90);return {g,place:o.place,sheets:out.slice(0,20).map(x=>drawingSheet(x,g))}}
+
+return {slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,folderCandidates,folderWall,US}}
 if(typeof module!=="undefined"&&module.exports)module.exports=PWEngine;
 
 (()=>{
@@ -410,11 +470,19 @@ function apply(o){for(const a of o.arch){const k=a.k||E.slug(a.n);PW.k2q[k]=a.q;
     if(!sheets.length)continue;PW.idx[k]={title:a.n,year:a.y,blurb:blurb(a.d),...(a.dn!=null?{dn:a.dn}:{}),sheets}}
   emit()}
 
+// Survey collections (HABS/HAER, Commons drawing archives), listed in pages; more load as people browse.
+const SV={meta:null,next:0,busy:false};
+async function moreSurvey(){if(SV.busy)return;if(!SV.meta)SV.meta=await pre("data/survey/meta.json");if(!SV.meta||SV.next>=SV.meta.pages)return;
+  SV.busy=true;try{const p=await pre("data/survey/"+(SV.next++)+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}finally{SV.busy=false}}
+window.pwLive.more=()=>moreSurvey();
 async function loadIndex(){const p=await pre("data/index.json");if(p&&p.arch&&p.arch.some(a=>a.b)){PW.pre=true;apply(p);return}
   const c=lget(IDX);if(c){apply(c);return}
   const out=await E.buildIndex(o=>apply(o));apply(out);lset(IDX,out)}
 async function openArch(k){if(PW.done.has(k)||PW.busyK.has(k))return;PW.busyK.add(k);
-  try{if(PW.built.has(k)||PW.pre){const d=await pre("data/a/"+k+".json");if(d&&d.sheets){PW.det[k]=d;PW.done.add(k);return}}
+  try{if(PW.built.has(k)||PW.pre){const d=await pre("data/a/"+k+".json");
+      if(d&&Array.isArray(d.walls)&&!d.sheets)d.sheets=d.walls.flatMap(w=>(w.sheets||[]).map(x=>({...x,g:w.g,t:w.g})));
+      if(d&&d.sheets){PW.det[k]=d;PW.done.add(k);return}}
+    if(k.startsWith("s-"))return;
     const c=lget(DET+k);if(c){PW.det[k]=c;PW.done.add(k);return}
     const meta=PW.idx[k]||PW.stat[k]||{},doc=await E.buildArchitect(PW.k2q[k],meta.title||k.replace(/-/g," "),meta,d=>{PW.det[k]=d;emit()});
     PW.det[k]=doc;PW.done.add(k);lset(DET+k,doc)}finally{PW.busyK.delete(k);emit()}}
@@ -431,7 +499,7 @@ async function probeAll(){if(PW.pre)return;const done=lget(PRB)||{};let since=0;
 const orig=window.claude.use;window.claude.use=async n=>{const db=await orig(n);if(!db||n!=="db")return db;
   return {...db,collection:c=>c!=="precdraw"?db.collection(c):{onSnapshot:ok=>{PW.ok=ok;
     (typeof pwDrawings==="function"?pwDrawings():Promise.resolve({})).then(d=>{PW.stat=d||{};emit()}).catch(()=>{});
-    loadIndex().then(probeAll).catch(()=>{});return ()=>{}}}}};
+    loadIndex().then(()=>moreSurvey()).then(()=>moreSurvey()).then(probeAll).catch(()=>{});return ()=>{}}}}};
 })();
 </script><style>img.pcov,.sheet img,#big,.mini img,.mw img{background:#fff}</style></head>
 <body><div class="ro">You're viewing a read-only copy of pinup.wall. To pin projects, save and leave crits, <a href="https://claude.ai/artifact/LGdqUrr1uY52KyWQ7v6h2Q" target="_blank" rel="noopener">open the live site</a>.</div>
@@ -535,7 +603,7 @@ const S={db:null,user:null,assets:null,uid:null,canWrite:null,ready:false,slow:f
 const isDemoUser=uid=>!!(S.profiles.get(uid)||{}).demo;
 const isDemo=p=>!!(p&&(p.demo||isDemoUser(p.owner)));
 const isPA=u=>typeof u==="string"&&u.startsWith("pa:");const archOf=u=>S.precArch.get(u);
-const nameOf=uid=>uid==="archive"?"Public domain archive":isPA(uid)?((archOf(uid)||{}).title||"Architect")+" precedents":uid==="sample"?"Sample":isDemoUser(uid)?String(S.profiles.get(uid).demoName||"Test user").slice(0,40):(S.names[uid]&&S.names[uid].name)||(uid==="u_qWYgAXD__pD2MfHAc3F6hg"?"Jason Chong":uid===S.uid?"You":"Someone");
+const nameOf=uid=>uid==="archive"?"Public domain archive":isPA(uid)?(t=>/ · /.test(t)?t:t+" precedents")((archOf(uid)||{}).title||"Architect"):uid==="sample"?"Sample":isDemoUser(uid)?String(S.profiles.get(uid).demoName||"Test user").slice(0,40):(S.names[uid]&&S.names[uid].name)||(uid==="u_qWYgAXD__pD2MfHAc3F6hg"?"Jason Chong":uid===S.uid?"You":"Someone");
 const allProjects=()=>{const out=[];for(const [uid,list] of S.projects)for(const p of list)if(p&&p.id&&S.profiles.has(uid)&&discOf(p)==="Architecture")out.push({...p,owner:uid});return out};
 const findProject=(uid,id)=>uid==="archive"?S.archive.get(id):isPA(uid)?((archOf(uid)||{}).projects||new Map()).get(id):(S.projects.get(uid)||[]).find(p=>p.id===id);
 const key=(uid,id)=>uid+"|"+id;
@@ -645,7 +713,7 @@ function draw(){
   app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
   app.querySelectorAll("[data-xsrc]").forEach(b=>b.onclick=()=>{S.q="";$("#q").value="";S.lim=60;go({v:b.dataset.xsrc})});
-  app.querySelectorAll("[data-xmore]").forEach(b=>b.onclick=()=>{S.lim=(S.lim||60)+60;render()});
+  app.querySelectorAll("[data-xmore]").forEach(b=>b.onclick=()=>{S.lim=(S.lim||60)+60;if(window.pwLive&&pwLive.more)pwLive.more();render()});
   resolveNames();
 }
 async function ensureProfile(){if(!S.uid||S.canWrite===false||!S.db)return false;if(S.profiles.has(S.uid))return true;
@@ -841,7 +909,7 @@ function precProjects(){const out=[];for(const a of S.precArch.values())for(cons
   return out.filter(p=>coverOf(p)).sort((x,y)=>(isDrawCover(y)-isDrawCover(x))||(Math.min(y._r,60)-Math.min(x._r,60))||(nDraw(y)-nDraw(x))||String(x.title).localeCompare(String(y.title)))}
 function vPrecedents(){const ps=precProjects(),lim=S.lim||60;
   return `<div class="head"><div class="mono mute">[ Precedents ]</div><h1 class="doto">Precedents</h1><p class="lede">${ps.length.toLocaleString()} buildings, each pinned as a wall of plans, sections and elevations from open archives, with every image credited. More arrive as ${S.precArch.size.toLocaleString()} architects are worked through. Want more? Use <button class="link" type="button" data-act="finder">the finder</button>.</p></div>
-  ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading precedents…</div>`}`}
+  ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading precedents…</div>`}`}
 function vPrecArch(uid){const a=archOf(uid);if(a&&window.pwLive)setTimeout(()=>pwLive.open(a.key),0);if(!a)return `<div class="empty">Loading precedents…</div>`;const nD=p=>p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length;const ps=[...a.projects.values()].sort((x,y)=>nD(y)-nD(x)||(y.created||0)-(x.created||0));
   return `<div class="head"><div><div class="mono mute">[ Precedents · ${esc(a.year||"")} ]</div><h1 class="doto">${esc(a.title)}</h1><p class="lede">${esc(a.blurb||"")}</p>
     <p class="mono mute" style="font-size:12px;margin:10px 0 0">[ ${ps.length} building${ps.length===1?"":"s"} · drawings and photos from Wikimedia Commons ]</p>${window.pwLive&&pwLive.busy(a.key)?`<p class="mono mute" style="font-size:12px;margin:6px 0 0">[ finding more buildings and drawings… ]</p>`:""}

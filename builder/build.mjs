@@ -16,6 +16,7 @@ const BATCH = +process.env.BATCH || 150;
 // Bump when the wall rules change: walls built under older rules are rebuilt first.
 const RULES = 2;
 const MAX_MS = (+process.env.MAX_MIN || 300) * 60e3;
+const ARCH_MS = (+process.env.ARCH_MIN || 120) * 60e3;
 const UA = "pinup-wall-builder/1.0 (https://pinup-wall.pages.dev; architecture pin-up site)";
 const t0 = Date.now();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -99,7 +100,7 @@ const due = k => { const st = state.get(k); return st.v === RULES ? (st.b || 0) 
 const order = idx.arch.slice().sort((x, y) => due(x.k) - due(y.k)).slice(0, BATCH);
 let built = 0, drawings = 0;
 await Promise.all([0, 1, 2].map(async () => {
-  while (order.length && Date.now() - t0 < MAX_MS) {
+  while (order.length && Date.now() - t0 < ARCH_MS) {
     const a = order.shift();
     try {
       const doc = await E.buildArchitect(a.q, a.n, { title: a.n, year: a.y, blurb: a.d ? a.d.charAt(0).toUpperCase() + a.d.slice(1) + "." : "" });
@@ -117,3 +118,62 @@ if (deploying) await deploying;
 const arch = await writeIndex();
 const total = arch.filter(a => a.b).length;
 log(`Built ${built} architects (${drawings} drawings). ${total} of ${arch.length} architects now have walls.`);
+
+// 5. Survey collections (public domain first): HABS/HAER drawing sets and Commons drawing folders, building-first.
+// Walls are grouped into collections of up to 60 (one file each); the site loads the collection list in pages.
+const S_DIR = OUT + "/survey"; await fs.mkdir(S_DIR, { recursive: true });
+const meta = (await pull("data/survey/meta.json")) || { pages: 0, done: {}, groups: [] };
+const groups = new Map();  // key -> {k, n, d, b, walls:[{g, place, sheets}]}
+// Carry over published collections.
+let gc = 0;
+const gkeys = meta.groups.slice(); meta.groups = [];
+await Promise.all([...Array(12)].map(async () => {
+  while (gkeys.length) { const k = gkeys.pop(); const d = await pull("data/a/" + k + ".json"); if (d && d.walls) { groups.set(k, { ...d, k }); gc++; } }
+}));
+log(`Carried over ${gc} survey collections.`);
+// Sheets already on architect walls are not repeated.
+const usedSrc = new Set();
+for (const f of await fs.readdir(OUT + "/a")) if (!f.startsWith("s-")) { try { const d = JSON.parse(await fs.readFile(OUT + "/a/" + f, "utf8")); for (const x of d.sheets || []) if (x.credit && x.credit.source) usedSrc.add(x.credit.source); } catch (e) {} }
+const groupFor = (base, title, blurb) => { let i = 1; while (true) { const k = `s-${base}-${i}`; const g = groups.get(k); if (!g) { const ng = { k, title: i > 1 ? `${title} (${i})` : title, blurb, year: "", walls: [] }; groups.set(k, ng); return ng; } if (g.walls.length < 60) return g; i++; } };
+const addWall = (grp, w) => { const sheets = w.sheets.filter(x => !(x.credit && usedSrc.has(x.credit.source))); if (sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length < 5) return false; grp.walls.push({ g: w.g, place: w.place || "", sheets }); grp.b = Date.now(); return true; };
+let sw = 0;
+for (const kind of ["HABS", "HAER"]) {
+  if (Date.now() - t0 > MAX_MS) break;
+  const sets = (await E.surveySets(kind)).filter(x => !meta.done[x.code]);
+  log(`${kind}: ${sets.length} new drawing sets with 5+ sheets.`);
+  await Promise.all([0, 1, 2, 3].map(async () => {
+    while (sets.length && Date.now() - t0 < MAX_MS) {
+      const set = sets.shift();
+      try { const w = await E.surveyWall(set); const st = E.US[set.st] || "Other places";
+        const grp = groupFor(kind.toLowerCase() + "-" + E.slug(st), `${kind === "HABS" ? "Historic American Buildings Survey" : "Historic American Engineering Record"} · ${st}`, `Measured drawings made for the ${kind === "HABS" ? "Historic American Buildings Survey" : "Historic American Engineering Record"} (U.S. National Park Service), now in the public domain. Each wall is one surveyed ${kind === "HABS" ? "building" : "structure"}.`);
+        if (addWall(grp, { ...w, g: w.g })) sw++; meta.done[set.code] = 1; } catch (e) {}
+      if (sw && sw % 100 === 0) log(`${sw} survey walls so far…`);
+    }
+  }));
+}
+if (Date.now() - t0 < MAX_MS) {
+  const fc = (await E.folderCandidates()).filter(o => !meta.done["F " + o.name]);
+  log(`Commons drawing folders: ${fc.length} new buildings.`);
+  await Promise.all([0, 1, 2, 3].map(async () => {
+    while (fc.length && Date.now() - t0 < MAX_MS) {
+      const o = fc.shift();
+      try { const w = await E.folderWall(o); const grp = groupFor("drawings-" + E.slug(o.country || "elsewhere"), `Drawing archive · ${o.country || "Elsewhere"}`, "Plans, sections, elevations and models of buildings, gathered from Wikimedia Commons drawing collections. Public-domain sheets first.");
+        if (addWall(grp, w)) sw++; meta.done["F " + o.name] = 1; } catch (e) {}
+    }
+  }));
+}
+// Write collections (as architect-style docs) and the paged collection list.
+const all = [...groups.values()].filter(g => g.walls.length);
+for (const g of all) {
+  // Stored once, as walls; the site turns them into sheets when a collection is opened.
+  const doc = { title: g.title, year: "", blurb: g.blurb, b: g.b, walls: g.walls, dn: g.walls.reduce((t, w) => t + w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, 0) };
+  await fs.writeFile(`${OUT}/a/${g.k}.json`, JSON.stringify(doc));
+}
+const entries = all.map(g => ({ k: g.k, n: g.title, y: "", d: g.blurb, b: g.b || Date.now(), dn: g.walls.reduce((t, w) => t + w.sheets.length, 0),
+  w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; return { g: w.g, n: w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
+entries.sort((a, b) => b.w.length - a.w.length);
+const PAGE = 12; let pages = 0;
+for (let i = 0; i < entries.length; i += PAGE) await fs.writeFile(`${S_DIR}/${pages++}.json`, JSON.stringify({ arch: entries.slice(i, i + PAGE), hero: {} }));
+meta.pages = pages; meta.groups = all.map(g => g.k); meta.walls = all.reduce((t, g) => t + g.walls.length, 0);
+await fs.writeFile(`${S_DIR}/meta.json`, JSON.stringify(meta));
+log(`Survey: ${sw} new walls this run; ${meta.walls} survey walls in ${all.length} collections.`);
