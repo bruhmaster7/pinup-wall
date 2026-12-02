@@ -149,7 +149,7 @@ V.overview=()=>{
    <div class="tile"><div class="mono mute">People</div><div class="v">${fmt((S.docs.profiles||[]).length)}</div></div>
    <div class="tile"><div class="mono mute">Open reports</div><div class="v" style="${reports().length?"color:var(--red)":""}">${fmt(reports().length)}</div></div>
    <div class="tile"><div class="mono mute">Images tagged</div><div class="v">${fmt(S.tags&&S.tags.images)}</div></div>
-   <div class="tile"><div class="mono mute">Instagram featured</div><div class="v">${fmt(S.ig&&S.ig.posts&&S.ig.posts.length)}</div></div>
+   <div class="tile"><div class="mono mute">Instagram featured</div><div class="v">${fmt((S.cfg.igPosts||[]).length)}</div></div>
    <div class="tile"><div class="mono mute">Builder</div><div class="v" style="font-size:16px;padding-top:8px">${run?`${pill(run)} <span class="mono mute">${ago(run.updated_at)}</span>`:"…"}</div></div>
   </div>
   <h3>By source</h3><table><thead><tr><th>Source</th><th class="num">Collections</th><th class="num">Projects</th><th class="num">Images</th></tr></thead><tbody>
@@ -210,9 +210,18 @@ V.builder=()=>`<h2>Builder</h2><p class="lede">The builder runs nonstop on GitHu
   <table><thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Updated</th></tr></thead><tbody>
   ${(S.runs||[]).map(r=>`<tr><td><a href="${esc(r.html_url)}" target="_blank" rel="noopener">#${r.run_number}</a> <span class="mono mute">${esc(r.event)}</span></td><td>${pill(r)}</td><td>${new Date(r.run_started_at||r.created_at).toLocaleString()}</td><td>${ago(r.updated_at)}</td></tr>`).join("")||`<tr><td colspan="4" class="mute">Loading…</td></tr>`}</tbody></table>`;
 
-V.instagram=()=>{const ps=(S.ig&&S.ig.posts)||[];return `<h2>Instagram</h2><p class="lede">Student posts found under architecture hashtags wait in a GitHub issue. Tick the ones to feature. Featured posts show as Instagram embeds, credited to the student.</p>
-  <div class="row" style="margin-bottom:12px"><a href="https://github.com/${REPO}/issues?q=is%3Aissue+is%3Aopen+Instagram+highlights" target="_blank" rel="noopener">Open the review issue</a>${S.cfg.sources.instagram===false?`<span class="pill bad">switched off</span>`:""}</div>
-  <h3>Featured (${ps.length})</h3><table><tbody>${ps.map(p=>`<tr><td><a href="${esc(p.permalink)}" target="_blank" rel="noopener">${esc(p.permalink.replace("https://www.instagram.com",""))}</a></td><td class="mute">${esc((p.caption||"").slice(0,120))}</td><td class="mono">#${esc(p.tag||"")}</td></tr>`).join("")||`<tr><td class="mute">None yet. Instagram isn't connected until its secrets are added.</td></tr>`}</tbody></table>`};
+V.instagram=()=>{const mine=S.cfg.igPosts||[];return `<h2>Instagram</h2><p class="lede">Paste the link to a student's Instagram post and it appears on the site under Explore → From Instagram, as Instagram's own embed: it stays on their account, shows their handle and links back. It disappears if they delete the post. No Meta account or app needed.</p>
+  <form id="igf" class="card" novalidate><div class="row"><input id="igu" type="url" placeholder="https://www.instagram.com/p/…" style="flex:1;min-width:260px" aria-label="Instagram post link"><input id="igb" placeholder="@student (optional)" style="width:200px" aria-label="Student's handle"><button class="r">Add to the site</button></div><p class="err" id="ige" role="alert"></p></form>
+  <h3>On the site (${mine.length})</h3><table><tbody>${mine.slice().reverse().map(p=>`<tr><td><a href="${esc(p.permalink)}" target="_blank" rel="noopener">${esc(p.permalink.replace("https://www.instagram.com",""))}</a></td><td>${esc(p.by||"")}</td><td class="mono mute">${ago(p.added)}</td><td><button data-igdel="${esc(p.permalink)}">Remove</button></td></tr>`).join("")||`<tr><td class="mute">Nothing yet. Paste a link above.</td></tr>`}</tbody></table>
+  <p class="mono mute">Ask before featuring someone's work, or feature posts that tag pinup.wall. Remove any post when the student asks.</p>`};
+B.instagram=()=>{$("#igu").oninput=()=>{$("#ige").textContent=""};
+  $("#igf").onsubmit=async e=>{e.preventDefault();const raw=$("#igu").value.trim(),m=raw.match(/^https?:\/\/(www\.)?instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(p|reel|tv)\/([A-Za-z0-9_-]+)/);
+    if(!m){$("#ige").textContent="Paste a link to an Instagram post, like https://www.instagram.com/p/ABC123/";return}
+    const permalink=`https://www.instagram.com/${m[2]}/${m[3]}/`,list=S.cfg.igPosts||(S.cfg.igPosts=[]);
+    if(list.some(p=>p.permalink===permalink)){$("#ige").textContent="That post is already on the site.";return}
+    let by=$("#igb").value.trim().replace(/^@?/,"@");if(by==="@")by="";
+    list.push({permalink,by:by.slice(0,40),added:Date.now()});if(await saveCfg("Added. It's on the site now."))render()};
+  app.querySelectorAll("[data-igdel]").forEach(b=>b.onclick=async()=>{S.cfg.igPosts=(S.cfg.igPosts||[]).filter(p=>p.permalink!==b.dataset.igdel);if(await saveCfg("Removed from the site."))render()})};
 
 V.settings=()=>`<h2>Settings</h2>
   <h3>Site banner</h3><p class="lede">A short notice shown across the top of the site. Leave it empty for none.</p>
