@@ -50,6 +50,14 @@ const E = PWEngine({ get, txt });
 const pull = async p => { try { const r = await fetch(SITE + "/" + p + "?b=" + t0); if (r.ok) return await r.json(); } catch (e) {} return null; };
 
 await fs.mkdir(OUT + "/a", { recursive: true });
+// Admin settings (set on the admin site, stored in Supabase): hidden walls/collections and switched-off sources.
+let CFG = { hidden: [], sources: {} };
+if (process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY) {
+  try { const r = await fetch(process.env.SUPABASE_URL + "/rest/v1/docs?collection=eq.admin&id=eq.config&select=data", { headers: { apikey: process.env.SUPABASE_ANON_KEY } });
+    const j = await r.json(); if (Array.isArray(j) && j[0] && j[0].data) CFG = { hidden: [], sources: {}, ...j[0].data }; console.log("Admin settings loaded."); } catch (e) { console.log("Admin settings unavailable: " + e.message); }
+}
+const HIDDEN = new Set(CFG.hidden || []);
+const on = k => !(CFG.sources && CFG.sources[k] === false);
 // One entry per wall (building) with its cover, so the site can list every precedent wall up front.
 const wallsOf = doc => { const by = new Map(); for (const x of doc.sheets || []) { if (!by.has(x.g)) by.set(x.g, []); by.get(x.g).push(x); }
   return [...by].map(([g, l]) => { const d = l.filter(x => /^(Drawing|Model)/.test(x.s)), c = d[0] || l[0]; return { g, n: d.length, c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }); };
@@ -86,7 +94,7 @@ async function writeIndex() {
     if (s.dh) hero[a.q] = { b: s.dh.g, g: s.dh.g, s: s.dh.s, src: s.dh.src, full: s.dh.full, w: s.dh.w, h: s.dh.h, credit: s.dh.credit };
     else if (idx.hero[a.q]) hero[a.q] = idx.hero[a.q];
   }
-  const arch = idx.arch.map(a => { const s = state.get(a.k); return { ...a, ...(s.b ? { b: s.b, v: s.v } : {}), ...(s.dn != null ? { dn: s.dn } : {}), ...(s.dh ? { dh: s.dh } : {}), ...(s.w ? { w: s.w.map(w => ({ ...w, t: tagsFor(a.k, w.g, w.c && w.c.src) })) } : {}) }; });
+  const arch = idx.arch.map(a => { const s = state.get(a.k); return { ...a, ...(s.b ? { b: s.b, v: s.v } : {}), ...(s.dn != null ? { dn: s.dn } : {}), ...(s.dh ? { dh: s.dh } : {}), ...(s.w ? { w: s.w.filter(w => !HIDDEN.has(a.k) && !HIDDEN.has(a.k + "|" + w.g)).map(w => ({ ...w, t: tagsFor(a.k, w.g, w.c && w.c.src) })) } : {}) }; });
   archEntries = arch.filter(a => a.w);
   await fs.writeFile(`${OUT}/index.json`, JSON.stringify({ built: Date.now(), arch, hero }));
   return arch;
@@ -97,7 +105,7 @@ const TAGS = new Map(), wallSrc = new Map();
   await Promise.all([0, 1, 2, 3].map(async () => { while (ids.length) { const d = await pull("data/tags/c" + ids.pop() + ".json"); if (d) for (const [k, v] of Object.entries(d)) TAGS.set(k, v); } }));
   log(`Carried over tags for ${TAGS.size} images.`); }
 const tagsFor = (k, g, cover) => { const cnt = new Map();
-  for (const s of (wallSrc.get(k + "|" + g) || (cover ? [cover] : []))) for (const id of String(TAGS.get(s) || "").split(",").filter(Boolean)) cnt.set(id, (cnt.get(id) || 0) + 1);
+  for (const s of (wallSrc.get(k + "|" + g) || (cover ? [cover] : []))) for (const id of String(TAGS.get(s) || "").split("|")[0].split(",").filter(Boolean)) cnt.set(id, (cnt.get(id) || 0) + 1);
   const t = [...cnt].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 8); return t.length ? t : undefined; };
 let surveyEntries = [], archEntries = [];
 async function writeTags() {
@@ -148,7 +156,7 @@ const groupFor = (base, title, blurb) => { let i = 1; while (true) { const k = `
 const addWall = (grp, w) => { const sheets = w.sheets.filter(x => !(x.credit && usedSrc.has(x.credit.source))); if (sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length < 5) return false; grp.walls.push({ g: w.g, place: w.place || "", sheets }); grp.b = Date.now(); return true; };
 // Museum drawing archives on Europeana (public domain first), one collection per architect.
 for (const a of E.EARCH) {
-  if (Date.now() - t0 > SURVEY_MS || meta.done["E " + a.k]) continue;
+  if (Date.now() - t0 > SURVEY_MS || meta.done["E " + a.k] || !on(a.k)) continue;
   const recs = await E.euroArchive(a, log);
   const walls = E.euroProjects(a, recs);
   log(`${a.name}: ${recs.length} open sheets, ${walls.length} projects with 5+ sheets.`);
@@ -164,6 +172,7 @@ for (const a of E.EARCH) {
 }
 for (const kind of ["HABS", "HAER"]) {
   if (Date.now() - t0 > SURVEY_MS) break;
+  if (!on(kind.toLowerCase())) continue;
   const sets = (await E.surveySets(kind)).filter(x => !meta.done[x.code]);
   log(`${kind}: ${sets.length} new drawing sets with 5+ sheets.`);
   await Promise.all([0, 1, 2, 3, 4, 5].map(async () => {
@@ -176,7 +185,7 @@ for (const kind of ["HABS", "HAER"]) {
     }
   }));
 }
-if (Date.now() - t0 < SURVEY_MS) {
+if (Date.now() - t0 < SURVEY_MS && on("folders")) {
   const fc = (await E.folderCandidates()).filter(o => !meta.done["F " + o.name]);
   log(`Commons drawing folders: ${fc.length} new buildings.`);
   await Promise.all([0, 1, 2, 3, 4, 5].map(async () => {
@@ -190,6 +199,14 @@ if (Date.now() - t0 < SURVEY_MS) {
 await writeSurvey();
 
 async function writeSurvey() {
+// Duplicates: same scan from two archives, and the same building from two archives (see dedupe.mjs).
+{ const archWalls = [];
+  for (const f of await fs.readdir(OUT + "/a")) if (!f.startsWith("s-")) { try { const d = JSON.parse(await fs.readFile(OUT + "/a/" + f, "utf8")); const by = new Map();
+    for (const x of d.sheets || []) { if (!by.has(x.g)) by.set(x.g, []); by.get(x.g).push(x); } for (const [g, sheets] of by) archWalls.push({ k: f.replace(/\.json$/, ""), g, sheets }); } catch (e) {} }
+  const { dedupe } = await import("./dedupe.mjs");
+  const rep = dedupe({ groups, archWalls, hidden: HIDDEN, sigOf: s => String(TAGS.get(s) || "").split("|")[1] || "" });
+  await fs.writeFile(`${OUT}/dedupe.json`, JSON.stringify(rep));
+  if (rep.sheets || rep.walls || rep.merged.length) log(`Duplicates: ${rep.sheets} repeated images removed, ${rep.merged.length} walls merged, ${rep.walls} walls too small after that.`); }
 // Write collections (as architect-style docs) and the paged collection list.
 const all = [...groups.values()].filter(g => g.walls.length);
 for (const g of all) {
@@ -213,7 +230,7 @@ let tagP = null;
 const getTagger = () => tagP || (tagP = (async () => { const T = await import("@huggingface/transformers"), { makeTagger } = await import("./tagger.mjs"); return { T, tagger: await makeTagger(T) }; })());
 
 // Instagram highlights: student posts found under architecture hashtags, reviewed in a GitHub issue, shown as embeds.
-try { const { igRun } = await import("./instagram.mjs"); let tg = {}; if (process.env.IG_ACCESS_TOKEN) { try { tg = await getTagger(); } catch (e) {} }
+if (on("instagram")) try { const { igRun } = await import("./instagram.mjs"); let tg = {}; if (process.env.IG_ACCESS_TOKEN) { try { tg = await getTagger(); } catch (e) {} }
   await igRun({ OUT, pull, log, UA, T: tg.T, tagger: tg.tagger }); } catch (e) { log("Instagram step failed: " + e.message); }
 
 // 4. Image tags: look at the images themselves (CLIP), covers of every wall first, then up to 4 sheets a wall.
@@ -234,7 +251,7 @@ if (TAG_MS > 0) {
       while (queue.length && Date.now() < tEnd) {
         const src = queue.shift();
         try { const r = await fetch(src, { headers: { "User-Agent": UA } }); if (!r.ok) throw new Error(r.status);
-          const im = await T.RawImage.fromBlob(await r.blob()); TAGS.set(src, (await tagger.tag(im)).join(",")); n++;
+          const im = await T.RawImage.fromBlob(await r.blob()); const a = await tagger.analyze(im); TAGS.set(src, a.tags.join(",") + "|" + a.sig); n++;
           if (n % 500 === 0) { log(`${n} images tagged…`); maybeDeploy(); }
         } catch (e) { if (++bad % 200 === 0) log(`${bad} images could not be tagged (last: ${e.message})`); }
       }
@@ -245,7 +262,7 @@ if (TAG_MS > 0) {
 }
 
 // 5. Architect walls, for the rest of the run: never built first, then the oldest.
-const order = idx.arch.slice().sort((x, y) => due(x.k) - due(y.k)).slice(0, BATCH);
+const order = (on("architects") ? idx.arch : []).slice().sort((x, y) => due(x.k) - due(y.k)).slice(0, BATCH);
 let built = 0, drawings = 0;
 await Promise.all([0, 1, 2, 3].map(async () => {
   while (order.length && Date.now() - t0 < MAX_MS) {

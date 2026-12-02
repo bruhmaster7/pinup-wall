@@ -76,8 +76,16 @@ export async function makeTagger(T, model = "Xenova/clip-vit-base-patch32") {
   prompts.forEach(([i], r) => { const e = norm(Array.from(text_embeds.data.slice(r * D, r * D + D))); for (let d = 0; d < D; d++) te[i][d] += e[d]; });
   const lab = te.map(e => norm(Array.from(e)));
   const groups = [...new Set(VOCAB.map(v => v.g))].map(g => ({ g, idx: VOCAB.map((v, i) => v.g === g ? i : -1).filter(i => i >= 0) }));
+  // A 64-bit fingerprint of the image (signs of fixed random projections of its CLIP embedding):
+  // two copies of the same scan at different sizes give the same or nearly the same fingerprint.
+  let seed = 20261201; const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 - 0.5; };
+  let PROJ = null;
+  const sigOf = v => { if (!PROJ) PROJ = Array.from({ length: 64 }, () => Array.from({ length: v.length }, rnd));
+    let h = ""; for (let b = 0; b < 64; b += 4) { let n = 0; for (let k = 0; k < 4; k++) { const r = PROJ[b + k]; let s = 0; for (let d = 0; d < v.length; d++) s += r[d] * v[d]; n = n * 2 + (s > 0 ? 1 : 0); } h += n.toString(16); } return h; };
+  // Tags and fingerprint for one image (a RawImage or URL).
+  async function analyze(img) { const r = await tag(img, false, true); return r; }
   // Tags for one image (a RawImage or URL). Returns tag ids, best first within each group.
-  async function tag(img, debug) {
+  async function tag(img, debug, withSig) {
     const im = typeof img === "string" ? await T.RawImage.read(img) : img;
     const { image_embeds } = await vm(await proc(im));
     const v = norm(Array.from(image_embeds.data));
@@ -89,7 +97,8 @@ export async function makeTagger(T, model = "Xenova/clip-vit-base-patch32") {
       idx.map((i, j) => [VOCAB[i].id, e[j] / z]).filter(([id, p]) => id !== "none" && p >= RULE[g].min)
         .sort((a, b) => b[1] - a[1]).slice(0, RULE[g].max).forEach(([id]) => out.push(id));
     }
+    if (withSig) return { tags: out, sig: sigOf(v) };
     return debug ? { out, dbg } : out;
   }
-  return { tag };
+  return { tag, analyze };
 }
