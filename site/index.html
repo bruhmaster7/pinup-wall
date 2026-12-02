@@ -514,7 +514,7 @@ const blurb=d=>d?d.charAt(0).toUpperCase()+d.slice(1)+".":"";
 function apply(o){for(const a of o.arch){const k=a.k||E.slug(a.n);PW.k2q[k]=a.q;if(a.b)PW.built.add(k);const h=o.hero[a.q];
     // Built architects list every wall with its cover; the rest start with one card from their best-known building.
     // With a prebuilt index, only built walls with at least 5 drawings or models are listed.
-    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src&&(w.n||0)>=5).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,...(w.t?{k:tagText(w.t)}:{})})):(!PW.pre&&h)?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
+    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src&&(w.n||0)>=5).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,n:w.n||0,...(w.t?{k:tagText(w.t)}:{})})):(!PW.pre&&h)?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
     if(!sheets.length)continue;PW.idx[k]={title:a.n,year:a.y,blurb:blurb(a.d),...(a.dn!=null?{dn:a.dn}:{}),sheets}}
   emit()}
 
@@ -523,7 +523,7 @@ function apply(o){for(const a of o.arch){const k=a.k||E.slug(a.n);PW.k2q[k]=a.q;
 const TG={words:{},tags:new Set(),got:new Set(),busy:null};
 const tagText=t=>t.map(id=>TG.words[id]||id).join(" ");
 const tagsReady=pre("data/tags/words.json").then(d=>{if(d){TG.words=d.words||{};TG.tags=new Set(d.tags||[])}});
-function merge(o){for(const a of o.arch){const k=a.k;const sheets=(a.w||[]).filter(w=>w&&w.c&&w.c.src).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,...(w.t?{k:tagText(w.t)}:{})}));
+function merge(o){for(const a of o.arch){const k=a.k;const sheets=(a.w||[]).filter(w=>w&&w.c&&w.c.src).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,n:w.n||0,...(w.t?{k:tagText(w.t)}:{})}));
     const cur=PW.idx[k];if(cur){const seen=new Set(cur.sheets.map(x=>x.g));for(const x of sheets)if(!seen.has(x.g))cur.sheets.push(x)}
     else if(sheets.length)PW.idx[k]={title:a.n,year:a.y||"",blurb:a.d||"",...(a.dn!=null?{dn:a.dn}:{}),sheets}}
   emit()}
@@ -797,7 +797,7 @@ const projCard=(p,why)=>{const st=stats(p.owner,p.id),c=coverOf(p),cs=(p.sheets|
   const liked=!!((S.crits.get(S.uid)||{})[key(p.owner,p.id)]||{}).liked,canLike=S.uid&&S.db&&S.canWrite!==false&&p.owner!==S.uid&&p.owner!=="sample";
   return `<div class="card">${canLike?`<button class="heart" data-heart="${esc(p.owner)}" data-pid="${esc(p.id)}" aria-pressed="${liked}" aria-label="${liked?"Saved":"Save"} ${esc(p.title||"")}">${liked?"Saved":"Save"}</button>`:""}<button class="open" data-open="${esc(p.owner)}" data-pid="${esc(p.id)}" aria-label="${esc(p.title||"Untitled")}">
    <span class="poster${mw?" has-wall":""}" style="aspect-ratio:${ar.toFixed(3)}">${mw}${c?`<img class="pcov" src="${esc(c)}" alt="" loading="lazy">`:`<span class="ph mono">[ ${arch?"Awaiting images":"No sheets"} ]</span>`}<i class="dot"></i>
-   <span class="hov"><span>${(p.sheets||[]).length} ${"sheet"+((p.sheets||[]).length===1?"":"s")}</span>${st.likes?`<span>${st.likes} saved</span>`:""}</span></span>
+   <span class="hov"><span>${p.total||(p.sheets||[]).length} ${"sheet"+((p.total||(p.sheets||[]).length)===1?"":"s")}</span>${st.likes?`<span>${st.likes} saved</span>`:""}</span></span>
    <span class="ttl">${esc(p.title||"Untitled")}${isDemo(p)?` <span class="tag">TEST</span>`:""}</span>
    <span class="by">${isPA(p.owner)?`${avatar(p.owner,20)}<span>${esc((archOf(p.owner)||{}).title||"")}${p.year?" · "+esc(p.year):""}</span>`:arch?`<span>${esc(p.year||"")} · public domain</span>`:`${avatar(p.owner,20)}<span>${esc(nameOf(p.owner))}${p.school?" · "+esc(p.school):""}</span>`}</span>
    ${why?`<span class="by" style="margin-top:4px">${why}</span>`:""}</button></div>`};
@@ -927,7 +927,7 @@ function rebuildPrec(){const arch=new Map();const sl=x=>String(x).toLowerCase().
   const ids=new Set([...S.precBase.keys(),...S.precdraw.keys()]);
   for(const id of ids){const pd=S.precdraw.get(id)||{},b=S.precBase.get(id)||(pd.title?{title:pd.title,year:pd.year||"",blurb:pd.blurb||"",created:0,sheets:[]}:null);if(!b)continue;
     const baseSrc=new Set(b.sheets.map(x=>(x.credit||{}).source).filter(Boolean));
-    const dd=((pd.sheets)||[]).filter(x=>x&&okSrc(x.src)&&okSrc(x.full)&&!JUNK.test(String((x.credit||{}).source||""))&&!baseSrc.has((x.credit||{}).source)).slice(0,150).map(x=>({src:x.src,full:x.full,t:String(x.t||"").slice(0,80),s:String(x.s||"").slice(0,120),g:x.g?String(x.g).slice(0,80):"",w:num(x.w,24),h:num(x.h,18),x:0,y:0,credit:cleanCredit(x.credit)}));
+    const dd=((pd.sheets)||[]).filter(x=>x&&okSrc(x.src)&&okSrc(x.full)&&!JUNK.test(String((x.credit||{}).source||""))&&!baseSrc.has((x.credit||{}).source)).slice(0,2400).map(x=>({src:x.src,full:x.full,t:String(x.t||"").slice(0,80),s:String(x.s||"").slice(0,120),g:x.g?String(x.g).slice(0,80):"",w:num(x.w,24),h:num(x.h,18),x:0,y:0,n:num(x.n,0),credit:cleanCredit(x.credit)}));
     const photos=b.sheets.map(x=>({...x})),groups=new Map();for(const n of photos.map(x=>x.t).filter(Boolean))groups.set(n,[]);for(const x of dd)if(x.g&&!groups.has(x.g))groups.set(x.g,[]);
     for(const x of dd){const g=x.g||(groups.has(x.t)?x.t:"Drawings and studies");if(!groups.has(g))groups.set(g,[]);groups.get(g).push(x)}
     for(const x of photos)(groups.get(x.t)||groups.set(x.t,[]).get(x.t)).push(x);
@@ -935,7 +935,7 @@ function rebuildPrec(){const arch=new Map();const sl=x=>String(x).toLowerCase().
     for(const [g,list] of groups){if(!list.length)continue;const ordered=list.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).concat(list.filter(x=>!/^(Drawing|Model)/.test(String(x.s||""))));
       const hung=hang(ordered),ph=hung.sheets.find(x=>!/^(Drawing|Model)/.test(String(x.s||""))),ci=Math.max(0,hung.sheets.findIndex(x=>/^(Drawing|Model)/.test(String(x.s||"")))),meta=ph?String(ph.s||""):"",yr=(meta.match(/^\d{3,4}/)||[""])[0],place=meta.replace(/^\d{3,4}\s*·\s*/,"");
       const nd=hung.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,np=hung.sheets.length-nd;
-      const pid=sl(g);projects.set(pid,{id:pid,title:g,kind:"Precedent",discipline:"Architecture",year:yr,school:place||(b.title||""),blurb:`By ${b.title}. ${nd?`${nd} drawing${nd===1?"":"s"}`:""}${nd&&np?" and ":""}${np?`${np} photograph${np===1?"":"s"}`:""} from Wikimedia Commons, each credited below.`,created:num(b.created,0)-(n++),cover:ci,wall:hung.wall,sheets:hung.sheets})}
+      const pid=sl(g),total=Math.max(hung.sheets.length,...list.map(x=>x.n||0));projects.set(pid,{id:pid,total,title:g,kind:"Precedent",discipline:"Architecture",year:yr,school:place||(b.title||""),blurb:`By ${b.title}. ${nd?`${nd} drawing${nd===1?"":"s"}`:""}${nd&&np?" and ":""}${np?`${np} photograph${np===1?"":"s"}`:""} from open archives, each credited below.`,created:num(b.created,0)-(n++),cover:ci,wall:hung.wall,sheets:hung.sheets})}
     if(projects.size)arch.set(uid,{id:uid,key:id,title:b.title,year:b.year,blurb:b.blurb,projects,dn:Math.max(num(pd.dn,0),[...projects.values()].reduce((t,p)=>t+p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,0))})}
   S.precArch=arch;S.prec=new Map()}
 async function importPrecedents(pl){if(!S.isOwner||!S.assets||!S.db){toast("Only the site owner can add precedent drawings.");return}
