@@ -382,8 +382,10 @@ const emit=()=>{if(!PW.ok)return;clearTimeout(PW.t);PW.t=setTimeout(()=>{const a
     for(const [id,d] of Object.entries(PW.stat))add(id,d);for(const [id,d] of Object.entries(PW.det))add(id,d);for(const [id,d] of Object.entries(PW.idx))add(id,d);
     PW.ok({docs:Object.entries(all).map(([id,x])=>({id,data:()=>x})),metadata:{fromCache:false}})},400)};
 const blurb=d=>d?d.charAt(0).toUpperCase()+d.slice(1)+".":"";
-function apply(o){for(const a of o.arch){const k=a.k||E.slug(a.n);PW.k2q[k]=a.q;if(a.b)PW.built.add(k);const h=o.hero[a.q];if(!h)continue;
-    PW.idx[k]={title:a.n,year:a.y,blurb:blurb(a.d),...(a.dn!=null?{dn:a.dn}:{}),sheets:[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]}}
+function apply(o){for(const a of o.arch){const k=a.k||E.slug(a.n);PW.k2q[k]=a.q;if(a.b)PW.built.add(k);const h=o.hero[a.q];
+    // Built architects list every wall with its cover; the rest start with one card from their best-known building.
+    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit})):h?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
+    if(!sheets.length)continue;PW.idx[k]={title:a.n,year:a.y,blurb:blurb(a.d),...(a.dn!=null?{dn:a.dn}:{}),sheets}}
   emit()}
 
 async function loadIndex(){const p=await pre("data/index.json");if(p&&p.arch&&p.arch.length){PW.pre=true;apply(p);return}
@@ -611,16 +613,17 @@ let wallCtl=null,raf=0;
 function render(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;if(wallCtl&&wallCtl.dragging){render();return}draw()})}
 function draw(){
   const v=S.view,app=$("#app");
-  document.querySelectorAll("[data-go]").forEach(b=>b.setAttribute("aria-current",String((b.dataset.go==="feed"&&(["feed","search","precedents","archive"].includes(v.v)||isPA(v.uid)||v.uid==="archive"))||(b.dataset.go==="people"&&v.v==="people")||(b.dataset.go==="precedents"&&(v.v==="precedents"||isPA(v.uid)))||(b.dataset.go==="archive"&&(v.v==="archive"||v.uid==="archive"))||(b.dataset.go==="me"&&v.v==="profile"&&v.uid===S.uid))));
+  document.querySelectorAll("[data-go]").forEach(b=>b.setAttribute("aria-current",String((b.dataset.go==="feed"&&(["feed","student","search","precedents","archive"].includes(v.v)||isPA(v.uid)||v.uid==="archive"))||(b.dataset.go==="people"&&v.v==="people")||(b.dataset.go==="precedents"&&(v.v==="precedents"||isPA(v.uid)))||(b.dataset.go==="archive"&&(v.v==="archive"||v.uid==="archive"))||(b.dataset.go==="me"&&v.v==="profile"&&v.uid===S.uid))));
   const hasMe=S.uid&&S.profiles.has(S.uid);
   $("#newBtn").hidden=!(S.uid&&S.db&&S.canWrite!==false);
   const chip=$("#meChip");chip.hidden=!hasMe;if(hasMe)chip.innerHTML=avatar(S.uid,36);
   if(wallCtl){wallCtl.destroy();wallCtl=null}
-  const fn={folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
-  const EX={feed:1,search:1,precedents:1,archive:1}[v.v];
-  app.innerHTML=banner()+(EX&&v.v!=="feed"?exploreBar(v):"")+fn(v);syncHash();
+  const fn={student:vFeed,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
+  const EX={feed:1,student:1,search:1,precedents:1,archive:1}[v.v];
+  app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
-  app.querySelectorAll("[data-xsrc]").forEach(b=>b.onclick=()=>{S.q="";$("#q").value="";go({v:b.dataset.xsrc})});
+  app.querySelectorAll("[data-xsrc]").forEach(b=>b.onclick=()=>{S.q="";$("#q").value="";S.lim=60;go({v:b.dataset.xsrc})});
+  app.querySelectorAll("[data-xmore]").forEach(b=>b.onclick=()=>{S.lim=(S.lim||60)+60;render()});
   resolveNames();
 }
 async function ensureProfile(){if(!S.uid||S.canWrite===false||!S.db)return false;if(S.profiles.has(S.uid))return true;
@@ -673,7 +676,7 @@ function suggest(){if(!S.uid)return[];const f=myFollows(),mine=S.crits.get(S.uid
 
 /* ---------- explore: one tab for the feed, search, precedents and the archive ---------- */
 function exploreBar(v){const on=k=>k==="feed"?(v.v==="feed"):v.v===k;const q=S.q.trim();
-  return `<div class="xbar"><div class="seg" role="group" aria-label="Show">${[["feed","Student work"],["precedents","Precedents"],["archive","Archive"]].map(([k,l])=>`<button data-xsrc="${k}" aria-pressed="${!q&&on(k)}">${l}</button>`).join("")}</div>${q&&v.v==="search"?`<p class="mono mute" style="text-align:center;font-size:12px;margin:8px 0 0">[ searching everything · <button class="link" data-xsrc="feed">clear</button> ]</p>`:""}</div>`}
+  return `<div class="xbar"><div class="seg" role="group" aria-label="Show">${[["feed","All"],["student","Student work"],["precedents","Precedents"],["archive","Archive"]].map(([k,l])=>`<button data-xsrc="${k}" aria-pressed="${!q&&on(k)}">${l}</button>`).join("")}</div>${q&&v.v==="search"?`<p class="mono mute" style="text-align:center;font-size:12px;margin:8px 0 0">[ searching everything · <button class="link" data-xsrc="feed">clear</button> ]</p>`:""}</div>`}
 function precStrip(){const as=[...S.precArch.values()].sort((a,b)=>(b.dn||0)-(a.dn||0)||String(a.title).localeCompare(String(b.title))).slice(0,10);if(as.length<3)return "";
   return `<section class="sec" style="margin-top:48px"><div class="sec-h"><h2>Precedents to draw from</h2><button class="link" data-xsrc="precedents">All precedents</button></div><div class="grid">${as.map(archCard).join("")}</div></section>`}
 function vFeed(){
@@ -685,6 +688,9 @@ function vFeed(){
   else ps.sort((a,b)=>(b.created||0)-(a.created||0));
   if(S.feedTab==="following"){const f=myFollows();ps=ps.filter(p=>f.includes(p.owner))}
   const allForTabs=ps;ps=byDisc(ps);
+  if(S.view.v==="feed"){const pr=precProjects(),ar=[...S.archive.values()].filter(c=>c&&c.id&&coverOf(c)).map(c=>({...c,owner:"archive"})),mix=[];let i=0,j=0,k=0;
+    while(i<ps.length||j<pr.length||k<ar.length){if(i<ps.length)mix.push(ps[i++]);for(let n=0;n<4&&j<pr.length;n++)mix.push(pr[j++]);if(k<ar.length&&mix.length%10<5)mix.push(ar[k++])}ps=mix}
+  const lim=S.lim||60,more=ps.length>lim;ps=ps.slice(0,lim);
   const sug=S.uid&&S.db&&S.canWrite!==false?suggest():[];
   const recent=[];for(const [by,items] of S.crits)for(const k in items||{}){const c=items[k];if(!c||!c.text)continue;const [o,id]=k.split("|");const p=findProject(o,id);if(p)recent.push({...c,by,owner:o,p})}
   recent.sort((a,b)=>(b.ts||0)-(a.ts||0));
@@ -699,8 +705,7 @@ function vFeed(){
    <div class="seg" role="group" aria-label="Sort projects">${(S.uid?["for you","trending","recent","following"]:["trending","recent"]).map(t=>`<button data-feed="${t}" aria-pressed="${S.feedTab===t}">${t}</button>`).join("")}</div>
    ${clear?`<button class="btn" data-act="clearDemo">Remove test content</button>`:""}</div>
   ${discTabs(allForTabs)}
-  ${ps.length?`<div class="grid">${ps.map(p=>projCard(p)).join("")}</div>`:`<div class="empty">${S.feedTab==="following"?"Nobody you follow has pinned anything yet.":"No projects pinned yet. Be the first."}</div>`}
-  ${precStrip()}
+  ${ps.length?`<div class="grid">${ps.map(p=>projCard(p)).join("")}</div>${more?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">${S.feedTab==="following"?"Nobody you follow has pinned anything yet.":"No projects pinned yet. Be the first."}</div>`}
   <div class="two" style="margin-top:56px">
    <section class="sec"><h2>Recent crits</h2><div class="list">${recent.slice(0,6).map(c=>`<div class="crit">${avatar(c.by,36)}<div><div style="font-size:14px"><b>${esc(nameOf(c.by))}</b> <span class="mute">on</span> <button class="link" data-open="${esc(c.owner)}" data-pid="${esc(c.p.id)}">${esc(c.p.title)}</button> ${c.rating?pinsHtml(c.rating):""}</div><p>${esc(String(c.text).slice(0,220))}</p></div></div>`).join("")||`<p class="mute">No crits yet.</p>`}</div></section>
    <aside class="sec">${sug.length?`<h2>Who to follow</h2><div class="list">${sug.map(uid=>{const p=S.profiles.get(uid)||{};return `<div class="row">${avatar(uid,44)}<div><button class="link" data-prof="${esc(uid)}">${esc(nameOf(uid))}</button><div class="mute" style="font-size:13px">${esc(p.school||"")}</div></div><button class="btn solid" style="min-height:38px;padding:0 14px" data-follow="${esc(uid)}">Follow</button></div>`}).join("")}</div>`:""}</aside></div>`}
@@ -808,9 +813,13 @@ function vFinder(){const href="javascript:"+encodeURIComponent(FINDER);
    <p>Drag <a class="btn red mono" id="bmk2" href="${esc("javascript:"+encodeURIComponent(BUILDER))}">pinup builder</a> to your bookmarks bar, or <button class="link" id="cpB2" type="button">copy its code</button>. Open any Commons page, click it, choose how many buildings, drawings and photos you want, and press Start. Batches appear as it goes: copy each one, then paste it here. Images already on the site are skipped, and each architect page has a button to remove what was imported.</p></div>`:""}`}
 const archCard=a=>{const ps=[...a.projects.values()].sort((x,y)=>y.sheets.filter(s=>/^Drawing/.test(String(s.s||""))).length-x.sheets.filter(s=>/^Drawing/.test(String(s.s||""))).length),c=ps.map(p=>coverOf(p)).find(Boolean),nd=ps.reduce((t,p)=>t+p.sheets.filter(x=>/^Drawing/.test(String(x.s||""))).length,0);
   return `<div class="card"><button class="open" data-prof="${esc(a.id)}" aria-label="${esc(a.title)} precedents"><span class="poster" style="aspect-ratio:.8">${c?`<img class="pcov" src="${esc(c)}" alt="" loading="lazy">`:""}</span><span class="ttl">${esc(a.title)}</span><span class="by"><span>${esc(a.year||"")} · ${ps.length} building${ps.length===1?"":"s"}${nd?` · ${nd} drawings`:""}</span></span></button></div>`};
-function vPrecedents(){const as=[...S.precArch.values()].sort((a,b)=>((b.dn||0)>0)-((a.dn||0)>0)||Math.min(b.dn||0,40)-Math.min(a.dn||0,40)||String(a.title).localeCompare(String(b.title)));
-  return `<div class="head"><div class="mono mute">[ Precedents ]</div><h1 class="doto">Precedents</h1><p class="lede">${as.length} architects, those with the most plans, sections and elevations first. Drawings are still being counted for some. Pick one to explore their buildings, each pinned as its own wall of drawings and photographs from Wikimedia Commons, with every image credited. Want more plans and sections? Use <button class="link" type="button" data-act="finder">the finder</button>. The full library, over 1,600 architects at full resolution, is on <a href="https://pinup-wall.pages.dev" target="_blank" rel="noopener">pinup-wall.pages.dev</a>.</p>${S.isOwner&&[...S.precdraw.values()].some(d=>(d.sheets||[]).some(x=>/^\/_blob\//.test(String(x.src||""))))?`<p style="margin-top:14px"><button class="btn" id="precWipe">Clear stored precedent images</button></p>`:""}</div>
-  ${as.length?`<div class="grid">${as.map(archCard).join("")}</div>`:`<div class="empty">Loading precedents…</div>`}`}
+const nDraw=p=>(p.sheets||[]).filter(x=>/^Drawing/.test(String(x.s||""))).length;
+const isDrawCover=p=>/^Drawing/.test(String(((p.sheets||[])[num(p.cover,0)]||{}).s||""));
+function precProjects(){const out=[];for(const a of S.precArch.values())for(const p of a.projects.values())out.push({...p,owner:a.id,_r:(a.dn||0)});
+  return out.filter(p=>coverOf(p)).sort((x,y)=>(isDrawCover(y)-isDrawCover(x))||(Math.min(y._r,60)-Math.min(x._r,60))||(nDraw(y)-nDraw(x))||String(x.title).localeCompare(String(y.title)))}
+function vPrecedents(){const ps=precProjects(),lim=S.lim||60;
+  return `<div class="head"><div class="mono mute">[ Precedents ]</div><h1 class="doto">Precedents</h1><p class="lede">${ps.length.toLocaleString()} buildings, each pinned as a wall of plans, sections and elevations from open archives, with every image credited. More arrive as ${S.precArch.size.toLocaleString()} architects are worked through. Want more? Use <button class="link" type="button" data-act="finder">the finder</button>.</p></div>
+  ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading precedents…</div>`}`}
 function vPrecArch(uid){const a=archOf(uid);if(a&&window.pwLive)setTimeout(()=>pwLive.open(a.key),0);if(!a)return `<div class="empty">Loading precedents…</div>`;const nD=p=>p.sheets.filter(x=>/^Drawing/.test(String(x.s||""))).length;const ps=[...a.projects.values()].sort((x,y)=>nD(y)-nD(x)||(y.created||0)-(x.created||0));
   return `<div class="head"><div><div class="mono mute">[ Precedents · ${esc(a.year||"")} ]</div><h1 class="doto">${esc(a.title)}</h1><p class="lede">${esc(a.blurb||"")}</p>
     <p class="mono mute" style="font-size:12px;margin:10px 0 0">[ ${ps.length} building${ps.length===1?"":"s"} · drawings and photos from Wikimedia Commons ]</p>${window.pwLive&&pwLive.busy(a.key)?`<p class="mono mute" style="font-size:12px;margin:6px 0 0">[ finding more buildings and drawings… ]</p>`:""}
@@ -855,6 +864,7 @@ function vProfile(v){if(isPA(v.uid))return vPrecArch(v.uid);
   <div class="seg mono" role="group" aria-label="Profile sections" style="margin-bottom:20px">${tabs.map(t=>`<button data-ptab="${t}" aria-pressed="${S.profTab===t}">${t}</button>`).join("")}</div>${multi&&S.profTab!=="crits"?discTabs(fullList):""}${body}`}
 
 function vProject(v){
+  if(isPA(v.uid)&&window.pwLive)setTimeout(()=>pwLive.open(v.uid.slice(3)),0);
   const p=v.uid==="sample"?SAMPLE:findProject(v.uid,v.id);if(!p)return `<div class="empty mono">[ This project isn't on the wall any more. ]</div>`;
   const arch=v.uid==="archive";const mine=v.uid===S.uid||(arch&&S.isOwner),st=stats(v.uid,p.id),cs=critsFor(v.uid,p.id),my=(S.crits.get(S.uid)||{})[key(v.uid,p.id)]||{};
   const canCrit=S.uid&&S.db&&S.canWrite!==false&&!mine&&v.uid!=="sample";
@@ -874,7 +884,7 @@ function vProject(v){
      <label class="l"><span class="mono">Crit</span><textarea class="i" id="critText" maxlength="1200" placeholder="Leave a crit: what works, what would you push?">${esc(my.text||"")}</textarea></label>
      <div style="display:flex;gap:8px"><button class="btn solid mono" type="submit">Post crit</button>${my.text?`<button type="button" class="btn mono" id="critDel">Delete my crit</button>`:""}</div></form>`:""}
    <div class="list">${cs.filter(c=>c.text||c.rating).map(c=>`<div class="crit">${avatar(c.by,40)}<div><b>${esc(nameOf(c.by))}</b> ${c.rating?pinsHtml(c.rating):""} ${c.liked?'<span class="mono" style="color:var(--redink);font-size:12px">♥</span>':""}${c.text?`<p>${esc(c.text)}</p>`:""}</div></div>`).join("")||`<p class="mute">No crits yet${canCrit?". Leave the first one.":"."}</p>`}</div></section>
-   <aside><h2 class="doto">Sheets</h2><div class="list">${(p.sheets||[]).map((s,i)=>`<div class="row" style="grid-template-columns:28px minmax(0,1fr) auto"><span class="mono mute">${String(i+1).padStart(2,"0")}</span><button class="link" data-sheet="${i}">${esc(s.t||"Sheet "+(i+1))}</button><span class="mono mute" style="font-size:12px">${isPA(v.uid)?esc(s.s||""):`${fmt(s.w)}×${fmt(s.h)} · ${esc(s.s||"")}`}</span>${s.credit?`<span class="mute" style="grid-column:2/-1;font-size:12px;margin-top:-6px">${credHtml(s.credit)}${isPA(v.uid)?` · <a href="${esc(commonsQ(s.t))}" target="_blank" rel="noopener">Find drawings</a>`:""}</span>`:""}</div>`).join("")}</div>${isPA(v.uid)?`<p class="mute" style="font-size:12px">Sheets are hung as 24-inch prints for comparison; they aren't drawn to scale.</p>`:""}</aside></div>`}
+   <aside><h2 class="doto">Sheets</h2><div class="list">${(p.sheets||[]).map((s,i)=>`<div class="row" style="display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start;column-gap:12px;row-gap:4px;padding:12px 0"><span class="mono mute" style="padding-top:2px">${String(i+1).padStart(2,"0")}</span><button class="link" data-sheet="${i}" style="text-align:left;justify-self:start">${esc(s.t||"Sheet "+(i+1))}</button><span class="mono mute" style="grid-column:2;font-size:12px;line-height:1.45;overflow-wrap:anywhere">${isPA(v.uid)?esc(s.s||""):`${fmt(s.w)}×${fmt(s.h)} · ${esc(s.s||"")}`}</span>${s.credit?`<span class="mute" style="grid-column:2;font-size:12px;line-height:1.45;overflow-wrap:anywhere">${credHtml(s.credit)}${isPA(v.uid)?` · <a href="${esc(commonsQ(s.t))}" target="_blank" rel="noopener">Find drawings</a>`:""}</span>`:""}</div>`).join("")}</div>${isPA(v.uid)?`<p class="mute" style="font-size:12px">Sheets are hung as 24-inch prints for comparison; they aren't drawn to scale.</p>`:""}</aside></div>`}
 
 function vEditProfile(){
   const p=S.profiles.get(S.uid)||{icon:"pin",accent:ACCENTS[0]};

@@ -42,6 +42,9 @@ const E = PWEngine({ get, txt });
 const pull = async p => { try { const r = await fetch(SITE + "/" + p + "?b=" + t0); if (r.ok) return await r.json(); } catch (e) {} return null; };
 
 await fs.mkdir(OUT + "/a", { recursive: true });
+// One entry per wall (building) with its cover, so the site can list every precedent wall up front.
+const wallsOf = doc => { const by = new Map(); for (const x of doc.sheets || []) { if (!by.has(x.g)) by.set(x.g, []); by.get(x.g).push(x); }
+  return [...by].map(([g, l]) => { const d = l.filter(x => /^Drawing/.test(x.s)), c = d[0] || l[0]; return { g, n: d.length, c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }); };
 
 // 1. Index
 log("Building the architect index…");
@@ -61,14 +64,14 @@ let nc = 0;
 await Promise.all([...Array(12)].map(async () => {
   while (carried.length) {
     const a = carried.pop(), d = await pull("data/a/" + a.k + ".json");
-    if (d && d.sheets) { await fs.writeFile(`${OUT}/a/${a.k}.json`, JSON.stringify(d)); nc++; }
+    if (d && d.sheets) { await fs.writeFile(`${OUT}/a/${a.k}.json`, JSON.stringify(d)); old.set(a.k, { ...a, w: wallsOf(d) }); nc++; }
     else old.set(a.k, { ...a, b: 0 });
   }
 }));
 log(`Carried over ${nc} published architects.`);
 
 // 3. Build the next batch
-const state = new Map(idx.arch.map(a => { const o = old.get(a.k) || {}; return [a.k, { b: o.b || 0, dn: o.dn, dh: o.dh || null }]; }));
+const state = new Map(idx.arch.map(a => { const o = old.get(a.k) || {}; return [a.k, { b: o.b || 0, dn: o.dn, dh: o.dh || null, w: o.w || null }]; }));
 const order = idx.arch.slice().sort((x, y) => (state.get(x.k).b || 0) - (state.get(y.k).b || 0)).slice(0, BATCH);
 let built = 0, drawings = 0;
 await Promise.all([0, 1, 2].map(async () => {
@@ -78,7 +81,7 @@ await Promise.all([0, 1, 2].map(async () => {
       const doc = await E.buildArchitect(a.q, a.n, { title: a.n, year: a.y, blurb: a.d ? a.d.charAt(0).toUpperCase() + a.d.slice(1) + "." : "" });
       await fs.writeFile(`${OUT}/a/${a.k}.json`, JSON.stringify(doc));
       const first = doc.sheets.find(s => /^Drawing/.test(s.s));
-      state.set(a.k, { b: Date.now(), dn: doc.dn, dh: first || null });
+      state.set(a.k, { b: Date.now(), dn: doc.dn, dh: first || null, w: wallsOf(doc) });
       built++; drawings += doc.dn;
       log(`${a.n}: ${doc.dn} drawings on ${new Set(doc.sheets.map(s => s.g)).size} walls`);
     } catch (e) { log(`${a.n}: failed (${e.message})`); }
@@ -92,7 +95,7 @@ for (const a of idx.arch) {
   if (s.dh) hero[a.q] = { b: s.dh.g, g: s.dh.g, s: s.dh.s, src: s.dh.src, full: s.dh.full, w: s.dh.w, h: s.dh.h, credit: s.dh.credit };
   else if (idx.hero[a.q]) hero[a.q] = idx.hero[a.q];
 }
-const arch = idx.arch.map(a => { const s = state.get(a.k); return { ...a, ...(s.b ? { b: s.b } : {}), ...(s.dn != null ? { dn: s.dn } : {}), ...(s.dh ? { dh: s.dh } : {}) }; });
+const arch = idx.arch.map(a => { const s = state.get(a.k); return { ...a, ...(s.b ? { b: s.b } : {}), ...(s.dn != null ? { dn: s.dn } : {}), ...(s.dh ? { dh: s.dh } : {}), ...(s.w ? { w: s.w } : {}) }; });
 await fs.writeFile(`${OUT}/index.json`, JSON.stringify({ built: Date.now(), arch, hero }));
 const total = arch.filter(a => a.b).length;
 log(`Built ${built} architects (${drawings} drawings). ${total} of ${arch.length} architects now have walls.`);
