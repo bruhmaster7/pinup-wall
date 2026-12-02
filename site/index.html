@@ -667,7 +667,7 @@ const isDemoUser=uid=>!!(S.profiles.get(uid)||{}).demo;
 const isDemo=p=>!!(p&&(p.demo||isDemoUser(p.owner)));
 const isPA=u=>typeof u==="string"&&u.startsWith("pa:");const archOf=u=>S.precArch.get(u);
 const nameOf=uid=>uid==="archive"?"Public domain archive":isPA(uid)?(t=>/ · /.test(t)?t:t+" precedents")((archOf(uid)||{}).title||"Architect"):uid==="sample"?"Sample":isDemoUser(uid)?String(S.profiles.get(uid).demoName||"Test user").slice(0,40):(S.names[uid]&&S.names[uid].name)||(uid==="u_qWYgAXD__pD2MfHAc3F6hg"?"Jason Chong":uid===S.uid?"You":"Someone");
-const allProjects=()=>{const out=[];for(const [uid,list] of S.projects)for(const p of list)if(p&&p.id&&S.profiles.has(uid)&&discOf(p)==="Architecture")out.push({...p,owner:uid});return out};
+const allProjects=()=>{const A=window.PWADMIN||{},ban=new Set(A.banned||[]),hid=new Set(A.hiddenProjects||[]);const out=[];for(const [uid,list] of S.projects)for(const p of list)if(p&&p.id&&S.profiles.has(uid)&&discOf(p)==="Architecture"&&!ban.has(uid)&&!hid.has(uid+"|"+p.id))out.push({...p,owner:uid});return out};
 const findProject=(uid,id)=>uid==="archive"?S.archive.get(id):isPA(uid)?((archOf(uid)||{}).projects||new Map()).get(id):(S.projects.get(uid)||[]).find(p=>p.id===id);
 const key=(uid,id)=>uid+"|"+id;
 function critsFor(uid,id){const k=key(uid,id),out=[];for(const [by,items] of S.crits){const c=items&&items[k];if(c)out.push({...c,by})}return out.sort((a,b)=>(b.ts||0)-(a.ts||0))}
@@ -1034,7 +1034,7 @@ function vProject(v){
     ${arch?`<p class="mono mute" style="font-size:12px;margin:8px 0 0">[ Public domain · Source: ${esc(p.school||"not given")} · Curated selection, not the complete work ]</p>`:""}
     <div style="display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;margin-top:14px">${v.uid==="sample"?"":avatar(v.uid,32)}${v.uid==="sample"?`<span class="mono">Sample project</span>`:`<button class="link mono" style="background:none;border:0;padding:0;cursor:pointer;text-decoration:underline" data-prof="${esc(v.uid)}">${esc(owner)}</button>`}<span class="mute">·</span><span class="mono mute">${st.likes} save${st.likes===1?"":"s"}</span></div></div>
     <div class="acts">${!mine&&v.uid!=="sample"&&S.uid&&S.db&&S.canWrite!==false?`<button class="btn ${my.liked?"red":"solid"}" data-save="${esc(v.uid)}" data-pid="${esc(p.id)}" aria-pressed="${!!my.liked}">${my.liked?"Saved":"Save"}</button>`:""}<button class="btn" data-share="${esc(v.uid)}" data-pid="${esc(p.id)}">Share</button><a class="btn" href="${esc(commonsQ(isPA(v.uid)?p.title:p.title))}" target="_blank" rel="noopener" title="Opens Wikimedia Commons. Then click your pinup finder bookmark.">Find drawings</a>
-    ${mine?`<button class="btn mono" data-act="editThis">${arch?(p.sheets||[]).length?"Edit collection":"Add images":"Edit details"}</button>${arch?"":`<button class="btn mono" data-act="favThis">${((S.profiles.get(S.uid)||{}).favs||[]).includes(p.id)?"★ Favourite":"☆ Make favourite"}</button>`}`:""}</div></div>
+    ${mine?`<button class="btn mono" data-act="editThis">${arch?(p.sheets||[]).length?"Edit collection":"Add images":"Edit details"}</button>${arch?"":`<button class="btn mono" data-act="favThis">${((S.profiles.get(S.uid)||{}).favs||[]).includes(p.id)?"★ Favourite":"☆ Make favourite"}</button>`}`:(!arch&&!isPA(v.uid)&&S.uid&&S.canWrite!==false?`<button class="btn mono" data-act="report" title="Tell pinup.wall about inappropriate, graphic or stolen work">Report</button>`:"")}</div></div>
   <div class="wall" id="wall" aria-label="Pin-up wall"></div>
   <div class="wallbar"><span class="mono mute" id="wallHint">${(p.sheets||[]).length} ${arch?"works":"sheets"} at true relative size · click one to open it</span>
     <button class="btn mono" id="arrBtn" aria-pressed="false">Rearrange</button><button class="btn mono" id="snapBtn" aria-pressed="true" hidden>Snap: on</button><button class="btn mono" id="resetBtn" hidden>Reset</button><button class="btn red mono" id="saveBtn" hidden>Save layout</button></div>
@@ -1136,6 +1136,10 @@ async function act(a,v){
     for(const id of ids){for(const c of ["profiles","projects","crits","follows"]){try{await S.db.doc(c+"/"+id).delete()}catch(e){}}}
     const f=myFollows().filter(x=>!ids.includes(x));if(S.uid&&f.length!==myFollows().length)await write("follows/"+S.uid,{ids:f}).catch(()=>{});
     toast("Test content removed.");return}
+  if(a==="report"){const why=(window.prompt("What's wrong with this project? (inappropriate, graphic, not their work…)")||"").trim().slice(0,300);if(!why)return;
+    let mine=[];try{mine=JSON.parse(localStorage.getItem("pw-reports")||"[]")}catch(e){}const p=findProject(v.uid,v.id)||{};mine=mine.concat([{owner:v.uid,pid:v.id,title:String(p.title||"").slice(0,120),reason:why,at:Date.now()}]).slice(-50);
+    try{localStorage.setItem("pw-reports",JSON.stringify(mine))}catch(e){}
+    write("reports/"+S.uid,{items:mine}).then(()=>toast("Thanks. The site owner will review it.")).catch(()=>toast("Couldn't send the report."));return}
   if(a==="newArchive"){draft=null;go({v:"editProject",arch:true})}
   if(a==="favThis"){const p={...S.profiles.get(S.uid)};const f=(p.favs||[]).slice();const i=f.indexOf(v.id);if(i<0){if(f.length>=4){toast("Four favourites max. Remove one first.");return}f.push(v.id)}else f.splice(i,1);p.favs=f;S.profiles.set(S.uid,p);render();await write("profiles/"+S.uid,p).catch(()=>{})}
   if(a==="delProject"&&v.arch){if(!askSure())return;S.archive.delete(v.id);draft=null;go({v:"archive"});S.db.doc("archive/"+v.id).delete().then(()=>toast("Collection removed.")).catch(()=>toast("Couldn't remove it."));return}

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>pinup.wall admin</title>
+<style>
+:root{--red:#E0261B;--ink:#111;--mute:#666;--line:#ddd;--bg:#fff;--soft:#f5f5f3}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;letter-spacing:.02em}
+.mute{color:var(--mute)}
+a{color:var(--red)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{border:1px solid var(--ink);background:#fff;padding:7px 12px;cursor:pointer;min-height:36px}
+button.r{background:var(--red);border-color:var(--red);color:#fff}
+button.q{border-color:var(--line)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input,textarea,select{border:1px solid var(--ink);padding:8px 10px;border-radius:0;background:#fff;font-size:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 20px;border-bottom:1px solid var(--ink)}
+header h1{margin:0;font-size:18px}header h1 b{color:var(--red)}
+.wrap{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:calc(100vh - 62px)}
+nav{border-right:1px solid var(--line);padding:12px 0}
+nav button{display:flex;justify-content:space-between;width:100%;border:0;text-align:left;padding:10px 20px;background:none}
+nav button[aria-current=page]{background:var(--soft);box-shadow:inset 3px 0 0 var(--red)}
+nav .n{font-size:12px;background:var(--red);color:#fff;padding:0 6px;border-radius:9px;align-self:center}
+main{padding:20px 28px 60px;max-width:1200px}
+h2{font-size:20px;margin:4px 0 4px}h3{font-size:16px;margin:24px 0 8px}
+.lede{margin:0 0 16px;color:var(--mute);max-width:70ch}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin:12px 0 8px}
+.tile{border:1px solid var(--line);padding:12px 14px}.tile .v{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.card{border:1px solid var(--line);padding:14px;margin:10px 0}
+.pill{display:inline-block;padding:1px 8px;border:1px solid var(--line);font-size:12px}
+.pill.ok{border-color:#1a7f37;color:#1a7f37}.pill.bad{border-color:#b42318;color:#b42318}.pill.run{border-color:#9a6700;color:#9a6700}
+.login{max-width:420px;margin:12vh auto;padding:28px;border:1px solid var(--ink)}
+.login h1{margin:0 0 6px;font-size:22px}.login label{display:grid;gap:6px;margin:16px 0}
+.err{color:#b42318;font-size:14px;min-height:1.4em;margin:8px 0 0}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;font-size:14px;z-index:9}
+.thumb{width:64px;height:48px;object-fit:contain;background:var(--soft);border:1px solid var(--line)}
+.switch{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+@media (max-width:760px){.wrap{grid-template-columns:1fr}nav{display:flex;overflow:auto;border-right:0;border-bottom:1px solid var(--line);padding:0}nav button{white-space:nowrap;padding:10px 14px}main{padding:16px}}
+</style>
+</head>
+<body>
+<div id="app"><p class="mono mute" style="padding:20px">Loading…</p></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script>
+(()=>{
+const SB_URL="__SB_URL__",SB_KEY="__SB_KEY__",REPO="bruhmaster7/pinup-wall";
+const SOURCES=[["architects","Architect walls (Wikidata, Commons, museums)"],["tub","Architekturmuseum TU Berlin"],["arkdes","ArkDes, Sweden"],["albertina","Albertina, Vienna"],["labw","Landesarchiv Baden-Württemberg"],["fotothek","Deutsche Fotothek"],["rijks","Rijksmuseum"],["habs","Historic American Buildings Survey"],["haer","Historic American Engineering Record"],["folders","Wikimedia Commons drawing folders"],["instagram","Instagram highlights"]];
+const $=s=>document.querySelector(s),app=$("#app");
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const fmt=n=>(+n||0).toLocaleString();
+const ago=t=>{if(!t)return"—";const s=(Date.now()-new Date(t))/1e3;return s<90?"just now":s<5400?Math.round(s/60)+" min ago":s<172800?Math.round(s/3600)+" h ago":Math.round(s/86400)+" days ago"};
+const toast=m=>{const d=document.createElement("div");d.className="toast";d.setAttribute("role","status");d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),3200)};
+const hk=k=>{let h=2166136261;for(let i=0;i<k.length;i++){h^=k.charCodeAt(i);h=Math.imul(h,16777619)}return (h>>>0).toString(36)};
+const plink=(o,id)=>"/#p-"+hk(o+"|"+id);
+const pub=async p=>{try{const r=await fetch("/"+p+(p.includes("?")?"&":"?")+"n="+Date.now());if(r.ok)return await r.json()}catch(e){}return null};
+const connected=!/^__SB/.test(SB_URL);
+const sb=connected?supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:"pinupwall-admin"}}):null;
+const S={tab:"overview",me:null,cfg:{hidden:[],sources:{},banned:[],hiddenProjects:[],banner:""},docs:{},stats:null,runs:null,dedupe:null,ig:null,survey:null,q:""};
+
+// ---------- sign in: a 6-digit code to the admin's email; only accounts listed as admins get in ----------
+function loginView(step,email,msg){
+  app.innerHTML=`<form class="login" id="lf" novalidate><h1>pinup<b style="color:var(--red)">.</b>wall admin</h1>
+   <p class="mute" style="margin:0">${step==="code"?`We sent a 6-digit code to <b>${esc(email)}</b>. It expires in an hour.`:"Sign in with the code we email you. Only the site's admin can get in."}</p>
+   ${!connected?`<p class="err">The admin site isn't connected to Supabase yet. It works once the Supabase setup is finished.</p>`:""}
+   <label>${step==="code"?"Code":"Email"}<input id="lv" ${step==="code"?`inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"`:`type="email" autocomplete="email"`} required ${connected?"":"disabled"}></label>
+   <div class="row"><button class="r" ${connected?"":"disabled"}>${step==="code"?"Sign in":"Email me a code"}</button>${step==="code"?`<button type="button" class="q" id="back">Use another email</button>`:""}</div>
+   <p class="err" id="le" role="alert">${esc(msg||"")}</p></form>`;
+  const v=$("#lv");v&&v.focus();
+  $("#back")&&($("#back").onclick=()=>loginView("email"));
+  v&&(v.oninput=()=>{$("#le").textContent=""});
+  $("#lf").onsubmit=async e=>{e.preventDefault();if(!connected)return;const val=v.value.trim();const btn=$("#lf button.r");
+    if(step==="email"){if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(val)){$("#le").textContent="Enter a valid email address.";return}
+      btn.disabled=true;const {error}=await sb.auth.signInWithOtp({email:val,options:{shouldCreateUser:false}});btn.disabled=false;
+      // Same answer whether or not the address is an admin, so the page doesn't reveal who is.
+      if(error&&!/signups not allowed|not found/i.test(error.message)){$("#le").textContent=error.message;return}
+      loginView("code",val)}
+    else{if(!/^\d{6}$/.test(val)){$("#le").textContent="Enter the 6-digit code from the email.";return}
+      btn.disabled=true;const {error}=await sb.auth.verifyOtp({email,token:val,type:"email"});btn.disabled=false;
+      if(error){$("#le").textContent="That code didn't work. Check it, or ask for a new one.";return}
+      start()}};
+}
+async function start(){
+  if(!connected){loginView("email");return}
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session||session.user.is_anonymous){loginView("email");return}
+  // Signed out after 8 hours without activity.
+  const last=+localStorage.getItem("pw-admin-seen")||0;if(last&&Date.now()-last>8*3600e3){await sb.auth.signOut();loginView("email","Signed out after 8 hours away. Sign in again.");return}
+  localStorage.setItem("pw-admin-seen",Date.now());
+  const {data:isA}=await sb.rpc("is_admin");
+  if(!isA){await sb.auth.signOut();loginView("email","That account isn't an admin.");return}
+  S.me=session.user;await loadAll();render();
+}
+document.addEventListener("click",()=>{if(S.me)localStorage.setItem("pw-admin-seen",Date.now())},true);
+
+// ---------- data ----------
+async function loadDocs(){const {data,error}=await sb.from("docs").select("collection,id,data,updated_at").in("collection",["profiles","projects","reports","admin"]);
+  if(error){toast("Couldn't read the database: "+error.message);return}
+  S.docs={};for(const d of data){(S.docs[d.collection]||(S.docs[d.collection]=[])).push(d)}
+  const c=(S.docs.admin||[]).find(d=>d.id==="config");S.cfg={hidden:[],sources:{},banned:[],hiddenProjects:[],banner:"",...(c?c.data:{})}}
+async function loadAll(){
+  const [idx,meta,tags,dd,ig]=await Promise.all([pub("data/index.json"),pub("data/survey/meta.json"),pub("data/tags/meta.json"),pub("data/dedupe.json"),pub("data/ig/posts.json"),loadDocs()]);
+  S.dedupe=dd;S.ig=ig;S.tags=tags;S.index=idx;S.meta=meta;
+  fetch(`https://api.github.com/repos/${REPO}/actions/runs?per_page=10`).then(r=>r.json()).then(j=>{S.runs=j.workflow_runs||[];if(S.tab==="overview"||S.tab==="builder")render()}).catch(()=>{});
+  loadSurvey();
+}
+async function loadSurvey(){if(!S.meta||S.survey)return;const pages=await Promise.all(Array.from({length:S.meta.pages},(_,i)=>pub(`data/survey/${i}.json`)));
+  S.survey=pages.filter(Boolean).flatMap(p=>p.arch);if(S.tab==="overview"||S.tab==="precedents")render()}
+async function saveCfg(note){const {error}=await sb.from("docs").upsert({collection:"admin",id:"config",data:S.cfg,owner:S.me.id});
+  if(error){toast("Couldn't save: "+error.message);return false}toast(note||"Saved.");return true}
+const profiles=()=>new Map((S.docs.profiles||[]).map(d=>[d.id,d.data||{}]));
+const nameOf=uid=>{const p=profiles().get(uid)||{};return p.name||p.school||("Guest "+uid.slice(0,6))};
+const projects=()=>(S.docs.projects||[]).flatMap(d=>((d.data||{}).list||[]).map(p=>({...p,owner:d.id,updated:d.updated_at})));
+const reports=()=>(S.docs.reports||[]).flatMap(d=>((d.data||{}).items||[]).map((r,i)=>({...r,by:d.id,i}))).filter(r=>!(S.cfg.dismissed||[]).includes(r.by+"|"+r.at)).sort((a,b)=>b.at-a.at);
+const cover=p=>{const s=(p.sheets||[])[0];return s&&(s.url||s.src)||""};
+
+// ---------- views ----------
+const TABS=[["overview","Overview"],["reports","Reports"],["student","Student work"],["people","People"],["precedents","Precedents"],["sources","Sources"],["duplicates","Duplicates"],["builder","Builder"],["instagram","Instagram"],["settings","Settings"]];
+function render(){
+  const nRep=reports().length;
+  app.innerHTML=`<header><h1>pinup<b>.</b>wall admin</h1><div class="row"><span class="mono mute">${esc(S.me.email||"")}</span><a class="mono" href="/" target="_blank" rel="noopener">Open site</a><button class="q" id="so">Sign out</button></div></header>
+  <div class="wrap"><nav aria-label="Admin sections">${TABS.map(([k,l])=>`<button data-tab="${k}" ${S.tab===k?'aria-current="page"':""}><span>${l}</span>${k==="reports"&&nRep?`<span class="n" aria-label="${nRep} open">${nRep}</span>`:""}</button>`).join("")}</nav>
+  <main id="main">${(V[S.tab]||V.overview)()}</main></div>`;
+  $("#so").onclick=async()=>{await sb.auth.signOut();localStorage.removeItem("pw-admin-seen");loginView("email","Signed out.")};
+  app.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;S.q="";render();$("#main").focus&&$("#main").focus()});
+  (B[S.tab]||(()=>{}))();
+}
+const V={},B={};
+V.overview=()=>{
+  const arch=(S.index&&S.index.arch||[]).filter(a=>a.b),aw=arch.reduce((t,a)=>t+(a.w||[]).filter(w=>w.n>=5).length,0),ad=arch.reduce((t,a)=>t+(a.dn||0),0);
+  const sv=S.survey||[],sw=sv.reduce((t,a)=>t+a.w.length,0),sd=sv.reduce((t,a)=>t+(a.dn||0),0);
+  const by={};for(const a of sv){const s=a.k.split("-")[1];(by[s]||(by[s]={c:0,w:0,d:0})).c++;by[s].w+=a.w.length;by[s].d+=a.dn||0}
+  const names={tub:"TU Berlin",arkdes:"ArkDes",albertina:"Albertina",labw:"Landesarchiv BW",fotothek:"Deutsche Fotothek",rijks:"Rijksmuseum",habs:"HABS",haer:"HAER",drawings:"Commons drawing folders"};
+  const run=(S.runs||[])[0];
+  return `<h2>Overview</h2><p class="lede">Live numbers from the published site and the database.${S.survey?"":" Counting collections…"}</p>
+  <div class="tiles">
+   <div class="tile"><div class="mono mute">Precedent projects</div><div class="v">${fmt(aw+sw)}</div></div>
+   <div class="tile"><div class="mono mute">Precedent images</div><div class="v">${fmt(ad+sd)}</div></div>
+   <div class="tile"><div class="mono mute">Student projects</div><div class="v">${fmt(projects().length)}</div></div>
+   <div class="tile"><div class="mono mute">People</div><div class="v">${fmt((S.docs.profiles||[]).length)}</div></div>
+   <div class="tile"><div class="mono mute">Open reports</div><div class="v" style="${reports().length?"color:var(--red)":""}">${fmt(reports().length)}</div></div>
+   <div class="tile"><div class="mono mute">Images tagged</div><div class="v">${fmt(S.tags&&S.tags.images)}</div></div>
+   <div class="tile"><div class="mono mute">Instagram featured</div><div class="v">${fmt(S.ig&&S.ig.posts&&S.ig.posts.length)}</div></div>
+   <div class="tile"><div class="mono mute">Builder</div><div class="v" style="font-size:16px;padding-top:8px">${run?`${pill(run)} <span class="mono mute">${ago(run.updated_at)}</span>`:"…"}</div></div>
+  </div>
+  <h3>By source</h3><table><thead><tr><th>Source</th><th class="num">Collections</th><th class="num">Projects</th><th class="num">Images</th></tr></thead><tbody>
+   <tr><td>Architect walls</td><td class="num">${fmt(arch.length)}</td><td class="num">${fmt(aw)}</td><td class="num">${fmt(ad)}</td></tr>
+   ${Object.entries(by).sort((a,b)=>b[1].w-a[1].w).map(([k,v])=>`<tr><td>${esc(names[k]||k)}</td><td class="num">${fmt(v.c)}</td><td class="num">${fmt(v.w)}</td><td class="num">${fmt(v.d)}</td></tr>`).join("")}
+  </tbody></table>
+  <p class="mono mute">Index updated ${S.index?ago(S.index.built):"—"}.</p>`};
+const pill=r=>{const st=r.status==="completed"?r.conclusion:r.status;const cls=st==="success"?"ok":/fail|cancel|timed/.test(st)?"bad":"run";return `<span class="pill ${cls}">${esc(st.replace(/_/g," "))}</span>`};
+
+V.reports=()=>{const list=reports(),pm=new Map(projects().map(p=>[p.owner+"|"+p.id,p]));
+  return `<h2>Reports</h2><p class="lede">Projects people flagged as inappropriate, graphic or not the uploader's own work. Hide or remove the project, ban the account, or dismiss the report.</p>
+  ${list.length?list.map(r=>{const p=pm.get(r.owner+"|"+r.pid);return `<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(r.title||(p&&p.title)||"Untitled project")}</b><span class="mono mute">${ago(r.at)}</span></div>
+   <p style="margin:6px 0">“${esc(r.reason)}”</p><p class="mono mute" style="margin:0 0 10px">By ${esc(nameOf(r.owner))} · reported by ${esc(nameOf(r.by))}${p?"":" · project already removed"}</p>
+   <div class="row">${p&&cover(p)?`<img class="thumb" alt="" src="${esc(cover(p))}">`:""}<a href="${esc(plink(r.owner,r.pid))}" target="_blank" rel="noopener">View</a>
+   ${p?`<button data-hidep="${esc(r.owner+"|"+r.pid)}">${S.cfg.hiddenProjects.includes(r.owner+"|"+r.pid)?"Unhide":"Hide"}</button><button data-delp="${esc(r.owner+"|"+r.pid)}">Delete project</button>`:""}
+   <button data-ban="${esc(r.owner)}">${S.cfg.banned.includes(r.owner)?"Unban owner":"Ban owner"}</button><button class="q" data-dismiss="${esc(r.by+"|"+r.at)}">Dismiss</button></div></div>`}).join(""):`<p class="mute">No open reports.</p>`}`};
+B.reports=()=>bindModeration();
+
+V.student=()=>{const q=S.q.toLowerCase(),list=projects().filter(p=>!q||(p.title+" "+nameOf(p.owner)).toLowerCase().includes(q)).sort((a,b)=>(b.created||0)-(a.created||0));
+  return `<h2>Student work</h2><p class="lede">Every project uploaded to the site. Hidden projects stay in the database but disappear from the site.</p>
+  <div class="row" style="margin-bottom:12px"><label class="mono" for="q">Search</label><input id="q" type="search" value="${esc(S.q)}" placeholder="Title or person" style="flex:1;max-width:360px"></div>
+  <table><thead><tr><th></th><th>Project</th><th>By</th><th class="num">Sheets</th><th>Status</th><th></th></tr></thead><tbody>
+  ${list.slice(0,300).map(p=>{const k=p.owner+"|"+p.id,h=S.cfg.hiddenProjects.includes(k),b=S.cfg.banned.includes(p.owner);return `<tr><td>${cover(p)?`<img class="thumb" alt="" src="${esc(cover(p))}">`:""}</td><td><a href="${esc(plink(p.owner,p.id))}" target="_blank" rel="noopener">${esc(p.title||"Untitled")}</a></td><td>${esc(nameOf(p.owner))}</td><td class="num">${fmt((p.sheets||[]).length)}</td><td>${b?`<span class="pill bad">owner banned</span>`:h?`<span class="pill bad">hidden</span>`:`<span class="pill ok">live</span>`}</td>
+   <td><div class="row"><button data-hidep="${esc(k)}">${h?"Unhide":"Hide"}</button><button data-delp="${esc(k)}">Delete</button></div></td></tr>`}).join("")||`<tr><td colspan="6" class="mute">No projects${q?" match":""}.</td></tr>`}</tbody></table>`};
+B.student=()=>{bindSearch();bindModeration()};
+
+V.people=()=>{const q=S.q.toLowerCase(),pc={};for(const p of projects())pc[p.owner]=(pc[p.owner]||0)+1;
+  const list=[...profiles()].filter(([u,p])=>!q||(nameOf(u)+" "+(p.school||"")).toLowerCase().includes(q));
+  return `<h2>People</h2><p class="lede">Everyone with a profile. Banning hides all of a person's work from the site. They can still sign in as a guest, so delete their content too if it's harmful.</p>
+  <div class="row" style="margin-bottom:12px"><label class="mono" for="q">Search</label><input id="q" type="search" value="${esc(S.q)}" placeholder="Name or school" style="flex:1;max-width:360px"></div>
+  <table><thead><tr><th>Name</th><th>School</th><th class="num">Projects</th><th>Status</th><th></th></tr></thead><tbody>
+  ${list.slice(0,400).map(([u,p])=>{const b=S.cfg.banned.includes(u);return `<tr><td>${esc(nameOf(u))}${p.demo?` <span class="pill">demo</span>`:""}</td><td>${esc(p.school||"")}</td><td class="num">${fmt(pc[u]||0)}</td><td>${b?`<span class="pill bad">banned</span>`:`<span class="pill ok">active</span>`}</td>
+   <td><div class="row"><button data-ban="${esc(u)}">${b?"Unban":"Ban"}</button><button data-wipe="${esc(u)}">Delete all their content</button></div></td></tr>`}).join("")||`<tr><td colspan="5" class="mute">Nobody yet.</td></tr>`}</tbody></table>`};
+B.people=()=>{bindSearch();bindModeration()};
+
+V.precedents=()=>{const q=S.q.toLowerCase(),rows=[];
+  if(q.length>=2){for(const a of (S.index&&S.index.arch||[]))for(const w of a.w||[])if((a.n+" "+w.g).toLowerCase().includes(q))rows.push({k:a.k,n:a.n,g:w.g,c:w.c,n2:w.n});
+    for(const a of S.survey||[]){const cm=a.n.toLowerCase().includes(q);for(const w of a.w)if(cm||w.g.toLowerCase().includes(q))rows.push({k:a.k,n:a.n,g:w.g,c:w.c,n2:w.n})}}
+  const hid=S.cfg.hidden;
+  return `<h2>Precedents</h2><p class="lede">Hide a wall or a whole collection built from the open archives. The builder applies it at its next update (within about 40 minutes).</p>
+  <div class="row" style="margin-bottom:12px"><label class="mono" for="q">Search walls</label><input id="q" type="search" value="${esc(S.q)}" placeholder="Building, architect or collection" style="flex:1;max-width:420px">${S.survey?"":`<span class="mono mute">Loading collections…</span>`}</div>
+  ${q.length>=2?`<table><thead><tr><th></th><th>Wall</th><th>Collection</th><th class="num">Drawings</th><th></th></tr></thead><tbody>
+   ${rows.slice(0,200).map(r=>{const wk=r.k+"|"+r.g;return `<tr><td>${r.c&&r.c.src?`<img class="thumb" alt="" loading="lazy" src="${esc(r.c.src)}">`:""}</td><td>${esc(r.g)}</td><td>${esc(r.n)}</td><td class="num">${fmt(r.n2)}</td><td><div class="row"><button data-hide="${esc(wk)}">${hid.includes(wk)?"Unhide wall":"Hide wall"}</button><button class="q" data-hide="${esc(r.k)}">${hid.includes(r.k)?"Unhide collection":"Hide collection"}</button></div></td></tr>`}).join("")||`<tr><td colspan="5" class="mute">No walls match.</td></tr>`}</tbody></table>${rows.length>200?`<p class="mono mute">Showing 200 of ${fmt(rows.length)}. Narrow the search.</p>`:""}`:`<p class="mute">Type at least 2 letters.</p>`}
+  <h3>Hidden (${hid.length})</h3>${hid.length?`<table><tbody>${hid.map(k=>`<tr><td class="mono">${esc(k.replace("|"," · "))}</td><td><button data-hide="${esc(k)}">Unhide</button></td></tr>`).join("")}</tbody></table>`:`<p class="mute">Nothing hidden.</p>`}`};
+B.precedents=()=>{bindSearch();app.querySelectorAll("[data-hide]").forEach(b=>b.onclick=async()=>{const k=b.dataset.hide,h=S.cfg.hidden;const i=h.indexOf(k);i<0?h.push(k):h.splice(i,1);if(await saveCfg(i<0?"Hidden. Gone from the site at the next update.":"Unhidden."))render()})};
+
+V.sources=()=>`<h2>Sources</h2><p class="lede">Switch an archive off to stop the builder adding from it. What's already published stays. Hide its collections under Precedents to take them down.</p>
+  ${SOURCES.map(([k,l])=>{const onn=S.cfg.sources[k]!==false;return `<div class="switch"><span>${esc(l)}</span><button role="switch" aria-checked="${onn}" data-src="${k}" class="${onn?"r":""}">${onn?"On":"Off"}</button></div>`}).join("")}`;
+B.sources=()=>app.querySelectorAll("[data-src]").forEach(b=>b.onclick=async()=>{const k=b.dataset.src;S.cfg.sources[k]=S.cfg.sources[k]===false;if(await saveCfg(S.cfg.sources[k]===false?"Switched off from the next run.":"Switched on."))render()});
+
+V.duplicates=()=>{const d=S.dedupe;return `<h2>Duplicates</h2><p class="lede">The builder removes repeated images (same scan from two archives, matched by image fingerprint) and merges walls of the same building from different archives. Generic names like "Town hall" are never merged.</p>
+  ${d?`<div class="tiles"><div class="tile"><div class="mono mute">Repeated images removed</div><div class="v">${fmt(d.sheets)}</div></div><div class="tile"><div class="mono mute">Walls merged</div><div class="v">${fmt((d.merged||[]).filter(m=>!/kept both/.test(m[1])).length)}</div></div><div class="tile"><div class="mono mute">Walls too small after</div><div class="v">${fmt(d.walls)}</div></div><div class="tile"><div class="mono mute">Hidden by you</div><div class="v">${fmt(d.hidden)}</div></div></div>
+  <p class="mono mute">Last check ${ago(d.at)}. Fingerprints exist only for images the tagger has seen, so more repeats are caught as tagging goes on.</p>
+  <h3>Merges</h3><table><thead><tr><th>From</th><th>Into</th></tr></thead><tbody>${(d.merged||[]).slice().reverse().slice(0,300).map(m=>`<tr><td>${esc(m[0])}</td><td>${esc(m[1])}</td></tr>`).join("")||`<tr><td colspan="2" class="mute">None yet.</td></tr>`}</tbody></table>`:`<p class="mute">No report yet. It appears after the builder's next update.</p>`}`};
+
+V.builder=()=>`<h2>Builder</h2><p class="lede">The builder runs nonstop on GitHub Actions, about 5½ hours per run, and publishes every 40 minutes. To start, stop or watch a run, use GitHub.</p>
+  <div class="row" style="margin-bottom:12px"><a href="https://github.com/${REPO}/actions/workflows/build.yml" target="_blank" rel="noopener">Open runs on GitHub</a></div>
+  <table><thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Updated</th></tr></thead><tbody>
+  ${(S.runs||[]).map(r=>`<tr><td><a href="${esc(r.html_url)}" target="_blank" rel="noopener">#${r.run_number}</a> <span class="mono mute">${esc(r.event)}</span></td><td>${pill(r)}</td><td>${new Date(r.run_started_at||r.created_at).toLocaleString()}</td><td>${ago(r.updated_at)}</td></tr>`).join("")||`<tr><td colspan="4" class="mute">Loading…</td></tr>`}</tbody></table>`;
+
+V.instagram=()=>{const ps=(S.ig&&S.ig.posts)||[];return `<h2>Instagram</h2><p class="lede">Student posts found under architecture hashtags wait in a GitHub issue. Tick the ones to feature. Featured posts show as Instagram embeds, credited to the student.</p>
+  <div class="row" style="margin-bottom:12px"><a href="https://github.com/${REPO}/issues?q=is%3Aissue+is%3Aopen+Instagram+highlights" target="_blank" rel="noopener">Open the review issue</a>${S.cfg.sources.instagram===false?`<span class="pill bad">switched off</span>`:""}</div>
+  <h3>Featured (${ps.length})</h3><table><tbody>${ps.map(p=>`<tr><td><a href="${esc(p.permalink)}" target="_blank" rel="noopener">${esc(p.permalink.replace("https://www.instagram.com",""))}</a></td><td class="mute">${esc((p.caption||"").slice(0,120))}</td><td class="mono">#${esc(p.tag||"")}</td></tr>`).join("")||`<tr><td class="mute">None yet. Instagram isn't connected until its secrets are added.</td></tr>`}</tbody></table>`};
+
+V.settings=()=>`<h2>Settings</h2>
+  <h3>Site banner</h3><p class="lede">A short notice shown across the top of the site. Leave it empty for none.</p>
+  <form id="bf" class="row"><input id="bn" maxlength="300" value="${esc(S.cfg.banner||"")}" style="flex:1;max-width:600px" aria-label="Banner text"><button class="r">Save banner</button></form>
+  <h3>Your sign-in</h3><p class="lede">You sign in with a code sent to your email. Turn on 2-step verification in your Google account: it's what protects this site. You're signed out after 8 hours away.</p>
+  <h3>Data</h3><p class="lede">Settings live in the Supabase database (docs → admin/config). The builder reads them at the start of every run.</p>`;
+B.settings=()=>{$("#bf").onsubmit=async e=>{e.preventDefault();S.cfg.banner=$("#bn").value.trim();await saveCfg(S.cfg.banner?"Banner saved. Visitors see it on their next visit.":"Banner removed.")}};
+
+function bindSearch(){const q=$("#q");if(!q)return;q.oninput=()=>{S.q=q.value;const pos=q.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(pos,pos)}}
+function bindModeration(){
+  app.querySelectorAll("[data-hidep]").forEach(b=>b.onclick=async()=>{const k=b.dataset.hidep,h=S.cfg.hiddenProjects;const i=h.indexOf(k);i<0?h.push(k):h.splice(i,1);if(await saveCfg(i<0?"Hidden from the site.":"Visible again."))render()});
+  app.querySelectorAll("[data-ban]").forEach(b=>b.onclick=async()=>{const u=b.dataset.ban,l=S.cfg.banned;const i=l.indexOf(u);if(i<0&&!confirm(`Ban ${nameOf(u)}? All their work disappears from the site.`))return;i<0?l.push(u):l.splice(i,1);if(await saveCfg(i<0?"Banned.":"Unbanned."))render()});
+  app.querySelectorAll("[data-dismiss]").forEach(b=>b.onclick=async()=>{(S.cfg.dismissed||(S.cfg.dismissed=[])).push(b.dataset.dismiss);S.cfg.dismissed=S.cfg.dismissed.slice(-2000);if(await saveCfg("Report dismissed."))render()});
+  app.querySelectorAll("[data-delp]").forEach(b=>b.onclick=async()=>{const [uid,pid]=b.dataset.delp.split("|");const d=(S.docs.projects||[]).find(x=>x.id===uid);if(!d)return;const p=(d.data.list||[]).find(x=>x.id===pid);
+    if(!confirm(`Delete “${(p&&p.title)||"this project"}” permanently? This can't be undone.`))return;
+    const list=(d.data.list||[]).filter(x=>x.id!==pid);const {error}=await sb.from("docs").update({data:{...d.data,list}}).eq("collection","projects").eq("id",uid);
+    if(error){toast("Couldn't delete: "+error.message);return}
+    const paths=((p&&p.sheets)||[]).map(s=>s.id||"").filter(x=>x.startsWith(uid+"/"));if(paths.length)await sb.storage.from("sheets").remove(paths);
+    d.data.list=list;toast("Project deleted.");render()});
+  app.querySelectorAll("[data-wipe]").forEach(b=>b.onclick=async()=>{const u=b.dataset.wipe;if(!confirm(`Delete everything ${nameOf(u)} has posted (profile, projects, crits, images)? This can't be undone.`))return;
+    for(const c of ["profiles","projects","crits","follows"])await sb.from("docs").delete().eq("collection",c).eq("id",u);
+    const {data:files}=await sb.storage.from("sheets").list(u,{limit:1000});if(files&&files.length)await sb.storage.from("sheets").remove(files.map(f=>u+"/"+f.name));
+    await loadDocs();toast("Their content is deleted.");render()});
+}
+start();
+})();
+</script>
+</body>
+</html>
