@@ -467,7 +467,7 @@ async function surveyWall(set){const r=await api({action:"query",generator:"sear
   const g=set.name;return {g,place:set.place,sheets:uniq.slice(0,20).map(x=>({...drawingSheet(x,g),s:("Drawing · "+(set.kind==="HAER"?"HAER":"HABS")+" measured drawing · "+x.name).slice(0,120)}))}}
 
 // Commons drawing folders: "Plans of X", "Drawings of X", ... with 5+ files, where Wikidata confirms X is a building.
-const FOLDERS=["Plans of ","Floor plans of ","Architectural drawings of ","Drawings of ","Elevations of ","Sections of ","HABS drawings of ","Architectural models of "];
+const FOLDERS=["Plans of ","Floor plans of ","Architectural drawings of ","Drawings of ","Elevations of ","Sections of ","Cross sections of ","Technical drawings of ","Designs for ","Blueprints of ","Construction drawings of ","Architectural plans of ","HABS drawings of ","Architectural models of ","Models of "];
 const NOTX=/\b(aircraft|airplanes?|ships?|boats?|locomotives?|trains?|cars?|vehicles?|animals?|birds?|insects?|plants?|flowers?|people|men|women|children|portraits?|maps?|coins?|weapons?|guns?|cannons?|costumes?|machines?|engines?|furniture|ornaments?|anatomy|horses?|dogs?|cats?|fish)\b/i;
 async function folderCandidates(){const by=new Map();
   for(const pre of FOLDERS){let cont=null,pages=0;do{const r=await api({action:"query",list:"allcategories",acprefix:pre,acprop:"size",aclimit:"500",...(cont?{accontinue:cont}:{})});
@@ -553,7 +553,32 @@ function euroProjects(a,recs){const by=new Map();for(const r of recs){const k=r.
         credit:{author:(r.c||a.name).slice(0,120),licence:/zero|mark/i.test(r.rights)?"Public domain":/by-sa/i.test(r.rights)?"CC BY-SA":"CC BY",url:r.rights,source:r.guid}}});
     out.push({g:key,place:(key.split(",").slice(1).join(",").trim()),author,sheets,total:u.length})}
   return out}
-return {slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,folderCandidates,folderWall,EARCH,euroArchive,euroProjects,US}}
+
+// Building sweep: every building on Wikidata that has a Commons category, class by class and country by country,
+// keeping those whose category holds 5+ drawings (files named plan/section/elevation..., or a "Plans of" style subfolder).
+const SW_CLASSES=["Q41176","Q16970","Q3947","Q23413","Q16560","Q3950","Q879050","Q12280","Q12518","Q2977","Q108325","Q44613","Q543654","Q55488","Q1244442","Q24354","Q32815","Q34627","Q44539","Q57821","Q39715","Q11303","Q1021645","Q13402009","Q185187","Q38720","Q489357","Q39364","Q856584","Q483110","Q276173","Q11755880","Q317557","Q1088552"];
+const SW_COUNTRIES={Q30:"United States",Q145:"United Kingdom",Q183:"Germany",Q142:"France",Q38:"Italy",Q29:"Spain",Q55:"Netherlands",Q31:"Belgium",Q39:"Switzerland",Q40:"Austria",Q34:"Sweden",Q20:"Norway",Q35:"Denmark",Q33:"Finland",Q36:"Poland",Q213:"Czech Republic",Q28:"Hungary",Q45:"Portugal",Q27:"Ireland",Q159:"Russia",Q212:"Ukraine",Q16:"Canada",Q408:"Australia",Q17:"Japan",Q148:"China",Q668:"India",Q155:"Brazil",Q96:"Mexico",Q414:"Argentina",Q43:"Turkey",Q41:"Greece",Q218:"Romania",Q191:"Estonia",Q211:"Latvia",Q37:"Lithuania",Q214:"Slovakia",Q215:"Slovenia",Q224:"Croatia",Q403:"Serbia",Q219:"Bulgaria",Q801:"Israel",Q79:"Egypt",Q258:"South Africa",Q664:"New Zealand",Q298:"Chile",Q884:"South Korea",Q252:"Indonesia",Q794:"Iran",Q32:"Luxembourg",Q189:"Iceland"};
+const SW_DR=/(\bplans?\b|floor ?plan|grundri|\bsections?\b|querschnitt|längsschnitt|\bschnitt\b|elevation|aufri|plattegrond|doorsnede|\bgevel\b|pianta|planta\b|alzado|\bdrawing|zeichnung|blueprint|\bplan de\b|\bcoupe\b|axonometr|isometr|measured)/i;
+const SW_SUB=/^Category:(Plans|Floor plans|Drawings|Architectural drawings|Elevations|Sections|Cross sections|Technical drawings|Architectural models|Models|Designs|Blueprints|Construction drawings)\b/i;
+const sweepTasks=()=>{const t=[];for(const c of SW_CLASSES)for(const k of Object.keys(SW_COUNTRIES))for(const so of ["asc","desc"])t.push([c,k,so]);return t};
+async function sweepPage(task,off){const [c,k,so]=task;
+  const r=await wd({action:"query",list:"search",srsearch:`haswbstatement:P31=${c} haswbstatement:P373 haswbstatement:P17=${k}`,srlimit:"500",sroffset:String(off),srsort:"create_timestamp_"+so,srprop:""});
+  const q=r.query||{};return {ids:(q.search||[]).map(x=>x.title),total:(q.searchinfo||{}).totalhits||0}}
+async function sweepCheck(ids,country){const cand=[];
+  for(let i=0;i<ids.length;i+=50){const e=(await wd({action:"wbgetentities",ids:ids.slice(i,i+50).join("|"),props:"claims|labels",languages:"en|mul|de|fr|it|es|nl|sv|pl"})).entities||{};
+    for(const [q,v] of Object.entries(e)){const c=(((v.claims||{}).P373||[])[0]||{}).mainsnak;const cat=c&&c.datavalue&&c.datavalue.value;if(!cat)continue;
+      const L=v.labels||{},lab=((L.en||L.mul||Object.values(L)[0])||{}).value||cat;cand.push({q,cat,label:lab,country})}}
+  return cand}
+async function sweepWall(o){const r=await api({action:"query",list:"categorymembers",cmtitle:"Category:"+o.cat,cmlimit:"500",cmtype:"file|subcat",cmprop:"title"});
+  const m=(r.query&&r.query.categorymembers)||[];const subs=m.filter(x=>x.ns===14&&SW_SUB.test(x.title)).map(x=>x.title).slice(0,4);
+  const named=m.filter(x=>x.ns===6&&SW_DR.test(x.title)).map(x=>x.title);
+  if(named.length+(subs.length?5:0)<5)return null;
+  const out=[];
+  for(const c of subs){for(const x of await files({generator:"categorymembers",gcmtitle:c,gcmtype:"file",gcmlimit:"60"},{draw:!/models/i.test(c),model:/models/i.test(c),score:5}))if(!x.art&&!out.some(y=>y.title===x.title))out.push(x);if(out.length>=30)break}
+  for(let i=0;i<named.length&&out.length<30;i+=40){for(const x of await files({titles:named.slice(i,i+40).join("|")},{draw:true,score:4}))if(!x.art&&!out.some(y=>y.title===x.title))out.push(x)}
+  const pd=x=>/public domain|^pd|cc0/i.test(x.credit.licence)?1:0;out.sort((a,b)=>pd(b)-pd(a));
+  const g=String(o.label).slice(0,90);return {g,place:o.country,sheets:out.slice(0,20).map(x=>drawingSheet(x,g))}}
+return {slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,folderCandidates,folderWall,EARCH,euroArchive,euroProjects,SW_COUNTRIES,sweepTasks,sweepPage,sweepCheck,sweepWall,US}}
 if(typeof module!=="undefined"&&module.exports)module.exports=PWEngine;
 
 (()=>{
@@ -597,12 +622,14 @@ window.pwLive.find=async qts=>{await tagsReady;const want=[];
     if(qts.some(q=>q.length>2&&ws.some(w=>w===q||w.startsWith(q)||q.startsWith(w)&&w.length>3)))want.push(id)}
   for(const id of want.slice(0,4)){TG.got.add(id);const d=await pre("data/tags/idx/"+id+".json");if(d&&d.arch)merge(d)}};
 // Instagram highlights (embeds only; approved by the owner in the builder's GitHub review issue).
-pre("data/ig/posts.json").then(d=>{if(d&&Array.isArray(d.posts)&&d.posts.length){window.PWIG=d.posts;emit()}});
+const IG={pages:1,next:1,busy:false};
+pre("data/ig/posts.json").then(d=>{if(d&&Array.isArray(d.posts)&&d.posts.length){IG.pages=d.pages||1;window.PWIG_TOTAL=d.total||d.posts.length;const have=new Set((window.PWIG||[]).map(p=>p.permalink));window.PWIG=(window.PWIG||[]).concat(d.posts.filter(p=>!have.has(p.permalink)));emit()}});
+async function igMore(){if(IG.busy||IG.next>=IG.pages)return;IG.busy=true;try{const d=await pre("data/ig/p"+(IG.next++)+".json");if(d&&d.posts){const have=new Set((window.PWIG||[]).map(p=>p.permalink));window.PWIG=(window.PWIG||[]).concat(d.posts.filter(p=>!have.has(p.permalink)));emit()}}finally{IG.busy=false}}
 // Survey collections (HABS/HAER, Commons drawing archives), listed in pages; more load as people browse.
 const SV={meta:null,next:0,busy:false};
 async function moreSurvey(){if(SV.busy)return;if(!SV.meta)SV.meta=await pre("data/survey/meta.json");if(!SV.meta||SV.next>=SV.meta.pages)return;
   SV.busy=true;try{const p=await pre("data/survey/"+(SV.next++)+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}finally{SV.busy=false}}
-window.pwLive.more=()=>moreSurvey();
+window.pwLive.more=v=>v==="instagram"?igMore():moreSurvey();
 async function loadIndex(){const p=await pre("data/index.json");if(p&&p.arch&&p.arch.some(a=>a.b)){PW.pre=true;apply(p);return}
   const c=lget(IDX);if(c){apply(c);return}
   const out=await E.buildIndex(o=>apply(o));apply(out);lset(IDX,out)}
@@ -841,7 +868,7 @@ function draw(){
   app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
   app.querySelectorAll("[data-xsrc]").forEach(b=>b.onclick=()=>{S.q="";$("#q").value="";S.lim=60;go({v:b.dataset.xsrc})});
-  app.querySelectorAll("[data-xmore]").forEach(b=>b.onclick=()=>{S.lim=(S.lim||60)+60;if(window.pwLive&&pwLive.more)pwLive.more();render()});
+  app.querySelectorAll("[data-xmore]").forEach(b=>b.onclick=()=>{S.lim=(S.lim||60)+60;if(window.pwLive&&pwLive.more)pwLive.more(S.view.v);render()});
   resolveNames();
 }
 async function ensureProfile(){if(!S.uid||S.canWrite===false||!S.db)return false;if(S.profiles.has(S.uid))return true;
@@ -897,11 +924,11 @@ function exploreBar(v){const on=k=>k==="feed"?(v.v==="feed"):v.v===k;const q=S.q
   return `<div class="xbar"><div class="seg" role="group" aria-label="Show">${[["feed","All"],["student","Student work"],...(window.PWIG&&PWIG.length?[["instagram","From Instagram"]]:[]),["precedents","Precedents"],["archive","Archive"]].map(([k,l])=>`<button data-xsrc="${k}" aria-pressed="${!q&&on(k)}">${l}</button>`).join("")}</div>${q&&v.v==="search"?`<p class="mono mute" style="text-align:center;font-size:12px;margin:8px 0 0">[ searching everything · <button class="link" data-xsrc="feed">clear</button> ]</p>`:""}</div>`}
 function precStrip(){const as=[...S.precArch.values()].sort((a,b)=>(b.dn||0)-(a.dn||0)||String(a.title).localeCompare(String(b.title))).slice(0,10);if(as.length<3)return "";
   return `<section class="sec" style="margin-top:48px"><div class="sec-h"><h2>Precedents to draw from</h2><button class="link" data-xsrc="precedents">All precedents</button></div><div class="grid">${as.map(archCard).join("")}</div></section>`}
-function vIG(){const ps=window.PWIG||[],lim=S.lim||60;
+function vIG(){const hid=new Set(((window.PWADMIN||{}).igHidden)||[]),ps=(window.PWIG||[]).filter(p=>!hid.has(p.permalink)),lim=S.lim||60,total=Math.max(ps.length,(window.PWIG_TOTAL||0)-hid.size);
   if(ps.length&&!window.instgrm&&!document.getElementById("ig-embed")){const sc=document.createElement("script");sc.id="ig-embed";sc.async=true;sc.src="https://www.instagram.com/embed.js";document.body.appendChild(sc)}
   setTimeout(()=>{try{window.instgrm&&instgrm.Embeds.process()}catch(e){}},60);
   return `<div class="head"><div class="mono mute">[ From Instagram ]</div><h1 class="doto">From Instagram</h1><p class="lede">Student projects shared on Instagram, picked by pinup.wall. Each post is shown through Instagram's own embed: it stays on the student's account, credited and linked, and disappears here if they delete it. Want yours taken down or turned into a full wall? Message pinup.wall on Instagram.</p></div>
-  ${ps.length?`<div class="iggrid">${ps.slice(0,lim).map(p=>`<figure class="igcard"><blockquote class="instagram-media" data-instgrm-permalink="${esc(p.permalink)}" data-instgrm-version="14" style="margin:0;max-width:540px;min-width:260px;width:100%"><a href="${esc(p.permalink)}" target="_blank" rel="noopener">View this post on Instagram</a></blockquote><figcaption class="mono mute" style="font-size:11px;margin-top:6px">${p.by?`By ${esc(p.by)}`:""}${(p.tags||[]).slice(0,4).map(esc).join(" · ")}${p.tag?` · found under #${esc(p.tag)}`:""}</figcaption></figure>`).join("")}</div>${ps.length>lim?`<div style="text-align:center;margin:24px 0"><button class="btn" data-xmore>Show more</button></div>`:""}`:`<p class="mute">Nothing here yet.</p>`}`}
+  ${ps.length?`<div class="iggrid">${ps.slice(0,lim).map(p=>`<figure class="igcard"><blockquote class="instagram-media" data-instgrm-permalink="${esc(p.permalink)}" data-instgrm-version="14" style="margin:0;max-width:540px;min-width:260px;width:100%"><a href="${esc(p.permalink)}" target="_blank" rel="noopener">View this post on Instagram</a></blockquote><figcaption class="mono mute" style="font-size:11px;margin-top:6px">${[p.by?`By ${esc(p.by)}`:"",p.tagged?`with ${esc(p.tagged)}`:"",p.tag?`#${esc(p.tag)}`:""].filter(Boolean).join(" · ")}</figcaption></figure>`).join("")}</div>${total>lim?`<div style="text-align:center;margin:24px 0"><button class="btn" data-xmore>Show more</button><p class="mono mute" style="font-size:12px">${Math.min(lim,ps.length).toLocaleString()} of ${total.toLocaleString()}</p></div>`:""}`:`<p class="mute">Nothing here yet.</p>`}`}
 function vFeed(){
   let ps=allProjects();
   if(!S.db||(!ps.length&&!S.ready))ps=S.db?[]:[{...SAMPLE,owner:"sample"}];

@@ -16,17 +16,26 @@ const DROP = /\b(dm (me|us)|shop|sale|discount|giveaway|course|masterclass|hirin
 const DRAWN = new Set(["plan", "section", "elevation", "perspective", "axonometric", "siteplan", "detail", "sketch", "model"]);
 const ISSUE = "Instagram highlights to review";
 
-export async function igRun({ OUT, pull, log, tagger, T, UA }) {
+export async function igRun({ OUT, pull, log, tagger, T, UA, igHidden }) {
   await fs.mkdir(OUT + "/ig", { recursive: true });
   const prev = (await pull("data/ig/posts.json")) || { posts: [] };
   const st = (await pull("data/ig/state.json")) || { seen: {}, hid: {} };
-  const posts = prev.posts || [];
+  // Carry over every published page, then add the curated list (builder/ig_seed.json) and drop hidden posts.
+  let posts = (prev.posts || []).slice();
+  for (let i = 1; i < (prev.pages || 1); i++) { const pg = await pull(`data/ig/p${i}.json`); if (pg && pg.posts) posts.push(...pg.posts); }
+  try { const seed = JSON.parse(await fs.readFile(new URL("./ig_seed.json", import.meta.url), "utf8")); const have = new Set(posts.map(p => p.permalink));
+    for (const p of seed) if (!have.has(p.permalink)) { posts.push(p); have.add(p.permalink); } } catch (e) {}
+  const hidden = new Set(igHidden || []);
+  posts = posts.filter(p => p && p.permalink && !hidden.has(p.permalink));
   const save = async () => {
-    await fs.writeFile(`${OUT}/ig/posts.json`, JSON.stringify({ updated: Date.now(), posts }));
+    posts.sort((a, b) => String(b.ts || b.added || "").localeCompare(String(a.ts || a.added || "")));
+    const PG = 600, pages = Math.max(1, Math.ceil(posts.length / PG));
+    await fs.writeFile(`${OUT}/ig/posts.json`, JSON.stringify({ updated: Date.now(), total: posts.length, pages, posts: posts.slice(0, PG) }));
+    for (let i = 1; i < pages; i++) await fs.writeFile(`${OUT}/ig/p${i}.json`, JSON.stringify({ posts: posts.slice(i * PG, (i + 1) * PG) }));
     await fs.writeFile(`${OUT}/ig/state.json`, JSON.stringify(st));
   };
   const IGU = process.env.IG_USER_ID, TOK = process.env.IG_ACCESS_TOKEN, GH = process.env.GITHUB_TOKEN, REPO = process.env.GITHUB_REPOSITORY;
-  if (!IGU || !TOK || !GH || !REPO) { log("Instagram: not connected yet (IG_USER_ID / IG_ACCESS_TOKEN secrets missing); kept " + posts.length + " posts."); return save(); }
+  if (!IGU || !TOK || !GH || !REPO) { log("Instagram: " + posts.length + " posts (hashtag search not connected)."); return save(); }
   const ig = async (path, q) => { const r = await fetch(`${G}/${path}?` + new URLSearchParams({ ...q, access_token: TOK })); const j = await r.json(); if (j.error) throw new Error(j.error.message); return j; };
   const gh = async (path, o = {}) => { const r = await fetch("https://api.github.com/repos/" + REPO + path, { ...o, headers: { Authorization: "Bearer " + GH, Accept: "application/vnd.github+json", "User-Agent": UA, ...(o.body ? { "Content-Type": "application/json" } : {}) } }); return r.ok ? r.json() : null; };
 

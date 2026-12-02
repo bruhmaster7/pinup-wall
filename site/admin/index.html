@@ -213,7 +213,9 @@ V.builder=()=>`<h2>Builder</h2><p class="lede">The builder runs nonstop on GitHu
 V.instagram=()=>{const mine=S.cfg.igPosts||[];return `<h2>Instagram</h2><p class="lede">Paste the link to a student's Instagram post and it appears on the site under Explore → From Instagram, as Instagram's own embed: it stays on their account, shows their handle and links back. It disappears if they delete the post. No Meta account or app needed.</p>
   <form id="igf" class="card" novalidate><div class="row"><input id="igu" type="url" placeholder="https://www.instagram.com/p/…" style="flex:1;min-width:260px" aria-label="Instagram post link"><input id="igb" placeholder="@student (optional)" style="width:200px" aria-label="Student's handle"><button class="r">Add to the site</button></div><p class="err" id="ige" role="alert"></p></form>
   <h3>On the site (${mine.length})</h3><table><tbody>${mine.slice().reverse().map(p=>`<tr><td><a href="${esc(p.permalink)}" target="_blank" rel="noopener">${esc(p.permalink.replace("https://www.instagram.com",""))}</a></td><td>${esc(p.by||"")}</td><td class="mono mute">${ago(p.added)}</td><td><button data-igdel="${esc(p.permalink)}">Remove</button></td></tr>`).join("")||`<tr><td class="mute">Nothing yet. Paste a link above.</td></tr>`}</tbody></table>
-  <p class="mono mute">Ask before featuring someone's work, or feature posts that tag pinup.wall. Remove any post when the student asks.</p>`};
+  <h3>Hide a post</h3><p class="lede">${fmt(S.ig&&S.ig.total)} posts come from your imported list. To take one down, paste its link.</p>
+  <form id="ighf" class="row"><input id="ighu" type="url" placeholder="https://www.instagram.com/p/…" style="flex:1;max-width:520px" aria-label="Post to hide"><button>Hide from the site</button></form>
+  <p class="mono mute">Hidden: ${fmt((S.cfg.igHidden||[]).length)}. Remove any post when the student asks.</p>`};
 B.instagram=()=>{$("#igu").oninput=()=>{$("#ige").textContent=""};
   $("#igf").onsubmit=async e=>{e.preventDefault();const raw=$("#igu").value.trim(),m=raw.match(/^https?:\/\/(www\.)?instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(p|reel|tv)\/([A-Za-z0-9_-]+)/);
     if(!m){$("#ige").textContent="Paste a link to an Instagram post, like https://www.instagram.com/p/ABC123/";return}
@@ -221,7 +223,9 @@ B.instagram=()=>{$("#igu").oninput=()=>{$("#ige").textContent=""};
     if(list.some(p=>p.permalink===permalink)){$("#ige").textContent="That post is already on the site.";return}
     let by=$("#igb").value.trim().replace(/^@?/,"@");if(by==="@")by="";
     list.push({permalink,by:by.slice(0,40),added:Date.now()});if(await saveCfg("Added. It's on the site now."))render()};
-  app.querySelectorAll("[data-igdel]").forEach(b=>b.onclick=async()=>{S.cfg.igPosts=(S.cfg.igPosts||[]).filter(p=>p.permalink!==b.dataset.igdel);if(await saveCfg("Removed from the site."))render()})};
+  app.querySelectorAll("[data-igdel]").forEach(b=>b.onclick=async()=>{S.cfg.igPosts=(S.cfg.igPosts||[]).filter(p=>p.permalink!==b.dataset.igdel);if(await saveCfg("Removed from the site."))render()});
+  $("#ighf").onsubmit=async e=>{e.preventDefault();const m=$("#ighu").value.trim().match(/instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(p|reel|tv)\/([A-Za-z0-9_-]+)/);if(!m){toast("Paste a link to an Instagram post.");return}
+    const pl=`https://www.instagram.com/${m[1]}/${m[2]}/`;S.cfg.igPosts=(S.cfg.igPosts||[]).filter(p=>p.permalink!==pl);const h=S.cfg.igHidden||(S.cfg.igHidden=[]);if(!h.includes(pl))h.push(pl);if(await saveCfg("Hidden. Gone from the site now (and from the list at the next update)."))render()}};
 
 V.settings=()=>`<h2>Settings</h2>
   <h3>Site banner</h3><p class="lede">A short notice shown across the top of the site. Leave it empty for none.</p>
