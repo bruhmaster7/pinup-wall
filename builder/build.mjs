@@ -196,6 +196,28 @@ if (Date.now() - t0 < SURVEY_MS && on("folders")) {
     }
   }));
 }
+// Building sweep (runs until the survey time is used up, then resumes next run where it stopped).
+if (Date.now() - t0 < SURVEY_MS && on("sweep")) {
+  const st = (await pull("data/sweep/state.json")) || { t: 0, off: 0, hits: [] };
+  const hits = new Set(st.hits || []), tasks = E.sweepTasks(); let seen = 0, added = 0;
+  const saveSweep = async () => { await fs.mkdir(OUT + "/sweep", { recursive: true }); await fs.writeFile(`${OUT}/sweep/state.json`, JSON.stringify({ t: st.t, off: st.off, hits: [...hits], tasks: tasks.length, at: Date.now() })); };
+  log(`Building sweep: task ${st.t + 1} of ${tasks.length}, ${hits.size} buildings found so far.`);
+  while (st.t < tasks.length && Date.now() - t0 < SURVEY_MS) {
+    const task = tasks[st.t];
+    let page; try { page = await E.sweepPage(task, st.off); } catch (e) { page = { ids: [], total: 0 }; }
+    const cand = (await E.sweepCheck(page.ids.filter(q => !hits.has(q)), E.SW_COUNTRIES[task[1]]).catch(() => []));
+    seen += page.ids.length;
+    await Promise.all([0, 1, 2].map(async () => { while (cand.length) { const o = cand.shift();
+      try { const w = await E.sweepWall(o); if (w) { const grp = groupFor("drawings-" + E.slug(o.country || "elsewhere"), `Drawing archive · ${o.country || "Elsewhere"}`, "Plans, sections, elevations and models of buildings, gathered from Wikimedia Commons. Public-domain sheets first.");
+        if (addWall(grp, w)) { added++; sw++; hits.add(o.q); maybeDeploy(); } } } catch (e) {} } }));
+    // Next page, or next task (search results stop at 10,000; the "desc" pass covers the other end of big sets).
+    const more = page.ids.length === 500 && st.off + 500 < 10000 && !(task[2] === "desc" && page.total <= 10000);
+    if (more) st.off += 500; else { st.t++; st.off = 0; if (task[2] === "asc" && page.total <= 10000 && st.t < tasks.length && tasks[st.t][2] === "desc") st.t++; }
+    if (seen % 5000 < 500) { log(`Sweep: ${seen} buildings checked, ${added} new walls.`); await saveSweep(); }
+  }
+  await saveSweep();
+  log(`Building sweep: ${seen} buildings checked this run, ${added} new walls (task ${st.t} of ${tasks.length}).`);
+}
 await writeSurvey();
 
 async function writeSurvey() {

@@ -165,7 +165,7 @@ async function surveyWall(set){const r=await api({action:"query",generator:"sear
   const g=set.name;return {g,place:set.place,sheets:uniq.slice(0,20).map(x=>({...drawingSheet(x,g),s:("Drawing · "+(set.kind==="HAER"?"HAER":"HABS")+" measured drawing · "+x.name).slice(0,120)}))}}
 
 // Commons drawing folders: "Plans of X", "Drawings of X", ... with 5+ files, where Wikidata confirms X is a building.
-const FOLDERS=["Plans of ","Floor plans of ","Architectural drawings of ","Drawings of ","Elevations of ","Sections of ","HABS drawings of ","Architectural models of "];
+const FOLDERS=["Plans of ","Floor plans of ","Architectural drawings of ","Drawings of ","Elevations of ","Sections of ","Cross sections of ","Technical drawings of ","Designs for ","Blueprints of ","Construction drawings of ","Architectural plans of ","HABS drawings of ","Architectural models of ","Models of "];
 const NOTX=/\b(aircraft|airplanes?|ships?|boats?|locomotives?|trains?|cars?|vehicles?|animals?|birds?|insects?|plants?|flowers?|people|men|women|children|portraits?|maps?|coins?|weapons?|guns?|cannons?|costumes?|machines?|engines?|furniture|ornaments?|anatomy|horses?|dogs?|cats?|fish)\b/i;
 async function folderCandidates(){const by=new Map();
   for(const pre of FOLDERS){let cont=null,pages=0;do{const r=await api({action:"query",list:"allcategories",acprefix:pre,acprop:"size",aclimit:"500",...(cont?{accontinue:cont}:{})});
@@ -251,5 +251,30 @@ function euroProjects(a,recs){const by=new Map();for(const r of recs){const k=r.
         credit:{author:(r.c||a.name).slice(0,120),licence:/zero|mark/i.test(r.rights)?"Public domain":/by-sa/i.test(r.rights)?"CC BY-SA":"CC BY",url:r.rights,source:r.guid}}});
     out.push({g:key,place:(key.split(",").slice(1).join(",").trim()),author,sheets,total:u.length})}
   return out}
-return {slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,folderCandidates,folderWall,EARCH,euroArchive,euroProjects,US}}
+
+// Building sweep: every building on Wikidata that has a Commons category, class by class and country by country,
+// keeping those whose category holds 5+ drawings (files named plan/section/elevation..., or a "Plans of" style subfolder).
+const SW_CLASSES=["Q41176","Q16970","Q3947","Q23413","Q16560","Q3950","Q879050","Q12280","Q12518","Q2977","Q108325","Q44613","Q543654","Q55488","Q1244442","Q24354","Q32815","Q34627","Q44539","Q57821","Q39715","Q11303","Q1021645","Q13402009","Q185187","Q38720","Q489357","Q39364","Q856584","Q483110","Q276173","Q11755880","Q317557","Q1088552"];
+const SW_COUNTRIES={Q30:"United States",Q145:"United Kingdom",Q183:"Germany",Q142:"France",Q38:"Italy",Q29:"Spain",Q55:"Netherlands",Q31:"Belgium",Q39:"Switzerland",Q40:"Austria",Q34:"Sweden",Q20:"Norway",Q35:"Denmark",Q33:"Finland",Q36:"Poland",Q213:"Czech Republic",Q28:"Hungary",Q45:"Portugal",Q27:"Ireland",Q159:"Russia",Q212:"Ukraine",Q16:"Canada",Q408:"Australia",Q17:"Japan",Q148:"China",Q668:"India",Q155:"Brazil",Q96:"Mexico",Q414:"Argentina",Q43:"Turkey",Q41:"Greece",Q218:"Romania",Q191:"Estonia",Q211:"Latvia",Q37:"Lithuania",Q214:"Slovakia",Q215:"Slovenia",Q224:"Croatia",Q403:"Serbia",Q219:"Bulgaria",Q801:"Israel",Q79:"Egypt",Q258:"South Africa",Q664:"New Zealand",Q298:"Chile",Q884:"South Korea",Q252:"Indonesia",Q794:"Iran",Q32:"Luxembourg",Q189:"Iceland"};
+const SW_DR=/(\bplans?\b|floor ?plan|grundri|\bsections?\b|querschnitt|längsschnitt|\bschnitt\b|elevation|aufri|plattegrond|doorsnede|\bgevel\b|pianta|planta\b|alzado|\bdrawing|zeichnung|blueprint|\bplan de\b|\bcoupe\b|axonometr|isometr|measured)/i;
+const SW_SUB=/^Category:(Plans|Floor plans|Drawings|Architectural drawings|Elevations|Sections|Cross sections|Technical drawings|Architectural models|Models|Designs|Blueprints|Construction drawings)\b/i;
+const sweepTasks=()=>{const t=[];for(const c of SW_CLASSES)for(const k of Object.keys(SW_COUNTRIES))for(const so of ["asc","desc"])t.push([c,k,so]);return t};
+async function sweepPage(task,off){const [c,k,so]=task;
+  const r=await wd({action:"query",list:"search",srsearch:`haswbstatement:P31=${c} haswbstatement:P373 haswbstatement:P17=${k}`,srlimit:"500",sroffset:String(off),srsort:"create_timestamp_"+so,srprop:""});
+  const q=r.query||{};return {ids:(q.search||[]).map(x=>x.title),total:(q.searchinfo||{}).totalhits||0}}
+async function sweepCheck(ids,country){const cand=[];
+  for(let i=0;i<ids.length;i+=50){const e=(await wd({action:"wbgetentities",ids:ids.slice(i,i+50).join("|"),props:"claims|labels",languages:"en|mul|de|fr|it|es|nl|sv|pl"})).entities||{};
+    for(const [q,v] of Object.entries(e)){const c=(((v.claims||{}).P373||[])[0]||{}).mainsnak;const cat=c&&c.datavalue&&c.datavalue.value;if(!cat)continue;
+      const L=v.labels||{},lab=((L.en||L.mul||Object.values(L)[0])||{}).value||cat;cand.push({q,cat,label:lab,country})}}
+  return cand}
+async function sweepWall(o){const r=await api({action:"query",list:"categorymembers",cmtitle:"Category:"+o.cat,cmlimit:"500",cmtype:"file|subcat",cmprop:"title"});
+  const m=(r.query&&r.query.categorymembers)||[];const subs=m.filter(x=>x.ns===14&&SW_SUB.test(x.title)).map(x=>x.title).slice(0,4);
+  const named=m.filter(x=>x.ns===6&&SW_DR.test(x.title)).map(x=>x.title);
+  if(named.length+(subs.length?5:0)<5)return null;
+  const out=[];
+  for(const c of subs){for(const x of await files({generator:"categorymembers",gcmtitle:c,gcmtype:"file",gcmlimit:"60"},{draw:!/models/i.test(c),model:/models/i.test(c),score:5}))if(!x.art&&!out.some(y=>y.title===x.title))out.push(x);if(out.length>=30)break}
+  for(let i=0;i<named.length&&out.length<30;i+=40){for(const x of await files({titles:named.slice(i,i+40).join("|")},{draw:true,score:4}))if(!x.art&&!out.some(y=>y.title===x.title))out.push(x)}
+  const pd=x=>/public domain|^pd|cc0/i.test(x.credit.licence)?1:0;out.sort((a,b)=>pd(b)-pd(a));
+  const g=String(o.label).slice(0,90);return {g,place:o.country,sheets:out.slice(0,20).map(x=>drawingSheet(x,g))}}
+return {slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,folderCandidates,folderWall,EARCH,euroArchive,euroProjects,SW_COUNTRIES,sweepTasks,sweepPage,sweepCheck,sweepWall,US}}
 if(typeof module!=="undefined"&&module.exports)module.exports=PWEngine;
