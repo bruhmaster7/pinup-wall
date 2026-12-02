@@ -253,7 +253,7 @@ const getTagger = () => tagP || (tagP = (async () => { const T = await import("@
 
 // Instagram highlights: student posts found under architecture hashtags, reviewed in a GitHub issue, shown as embeds.
 if (on("instagram")) try { const { igRun } = await import("./instagram.mjs"); let tg = {}; if (process.env.IG_ACCESS_TOKEN) { try { tg = await getTagger(); } catch (e) {} }
-  await igRun({ OUT, pull, log, UA, T: tg.T, tagger: tg.tagger, igHidden: CFG.igHidden }); } catch (e) { log("Instagram step failed: " + e.message); }
+  await igRun({ OUT, pull, log, UA, T: tg.T, tagger: tg.tagger, igHidden: CFG.igHidden, igApproved: CFG.igApproved }); } catch (e) { log("Instagram step failed: " + e.message); }
 
 // 4. Image tags: look at the images themselves (CLIP), covers of every wall first, then up to 4 sheets a wall.
 if (TAG_MS > 0) {

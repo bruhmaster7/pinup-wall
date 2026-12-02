@@ -108,8 +108,8 @@ async function loadDocs(){const {data,error}=await sb.from("docs").select("colle
   S.docs={};for(const d of data){(S.docs[d.collection]||(S.docs[d.collection]=[])).push(d)}
   const c=(S.docs.admin||[]).find(d=>d.id==="config");S.cfg={hidden:[],sources:{},banned:[],hiddenProjects:[],banner:"",...(c?c.data:{})}}
 async function loadAll(){
-  const [idx,meta,tags,dd,ig]=await Promise.all([pub("data/index.json"),pub("data/survey/meta.json"),pub("data/tags/meta.json"),pub("data/dedupe.json"),pub("data/ig/posts.json"),loadDocs()]);
-  S.dedupe=dd;S.ig=ig;S.tags=tags;S.index=idx;S.meta=meta;
+  const [idx,meta,tags,dd,ig,held]=await Promise.all([pub("data/index.json"),pub("data/survey/meta.json"),pub("data/tags/meta.json"),pub("data/dedupe.json"),pub("data/ig/posts.json"),pub("data/ig/held.json"),loadDocs()]);
+  S.dedupe=dd;S.ig=ig;S.held=held;S.tags=tags;S.index=idx;S.meta=meta;
   fetch(`https://api.github.com/repos/${REPO}/actions/runs?per_page=10`).then(r=>r.json()).then(j=>{S.runs=j.workflow_runs||[];if(S.tab==="overview"||S.tab==="builder")render()}).catch(()=>{});
   loadSurvey();
 }
@@ -161,7 +161,9 @@ const pill=r=>{const st=r.status==="completed"?r.conclusion:r.status;const cls=s
 
 V.reports=()=>{const list=reports(),pm=new Map(projects().map(p=>[p.owner+"|"+p.id,p]));
   return `<h2>Reports</h2><p class="lede">Projects people flagged as inappropriate, graphic or not the uploader's own work. Hide or remove the project, ban the account, or dismiss the report.</p>
-  ${list.length?list.map(r=>{const p=pm.get(r.owner+"|"+r.pid);return `<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(r.title||(p&&p.title)||"Untitled project")}</b><span class="mono mute">${ago(r.at)}</span></div>
+  ${list.length?list.map(r=>{if(r.kind==="ig")return `<div class="card"><div class="row" style="justify-content:space-between"><b>Instagram post: removal request</b><span class="mono mute">${ago(r.at)}</span></div>
+   <p style="margin:6px 0">“${esc(r.reason)}”</p><div class="row"><a href="${esc(r.permalink)}" target="_blank" rel="noopener">View post</a>${(S.cfg.igHidden||[]).includes(r.permalink)?`<span class="pill ok">hidden</span>`:`<button class="r" data-ighide="${esc(r.permalink)}">Hide post</button>`}<button class="q" data-dismiss="${esc(r.by+"|"+r.at)}">Dismiss</button></div></div>`;
+   const p=pm.get(r.owner+"|"+r.pid);return `<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(r.title||(p&&p.title)||"Untitled project")}</b><span class="mono mute">${ago(r.at)}</span></div>
    <p style="margin:6px 0">“${esc(r.reason)}”</p><p class="mono mute" style="margin:0 0 10px">By ${esc(nameOf(r.owner))} · reported by ${esc(nameOf(r.by))}${p?"":" · project already removed"}</p>
    <div class="row">${p&&cover(p)?`<img class="thumb" alt="" src="${esc(cover(p))}">`:""}<a href="${esc(plink(r.owner,r.pid))}" target="_blank" rel="noopener">View</a>
    ${p?`<button data-hidep="${esc(r.owner+"|"+r.pid)}">${S.cfg.hiddenProjects.includes(r.owner+"|"+r.pid)?"Unhide":"Hide"}</button><button data-delp="${esc(r.owner+"|"+r.pid)}">Delete project</button>`:""}
@@ -213,6 +215,8 @@ V.builder=()=>`<h2>Builder</h2><p class="lede">The builder runs nonstop on GitHu
 V.instagram=()=>{const mine=S.cfg.igPosts||[];return `<h2>Instagram</h2><p class="lede">Paste the link to a student's Instagram post and it appears on the site under Explore → From Instagram, as Instagram's own embed: it stays on their account, shows their handle and links back. It disappears if they delete the post. No Meta account or app needed.</p>
   <form id="igf" class="card" novalidate><div class="row"><input id="igu" type="url" placeholder="https://www.instagram.com/p/…" style="flex:1;min-width:260px" aria-label="Instagram post link"><input id="igb" placeholder="@student (optional)" style="width:200px" aria-label="Student's handle"><button class="r">Add to the site</button></div><p class="err" id="ige" role="alert"></p></form>
   <h3>On the site (${mine.length})</h3><table><tbody>${mine.slice().reverse().map(p=>`<tr><td><a href="${esc(p.permalink)}" target="_blank" rel="noopener">${esc(p.permalink.replace("https://www.instagram.com",""))}</a></td><td>${esc(p.by||"")}</td><td class="mono mute">${ago(p.added)}</td><td><button data-igdel="${esc(p.permalink)}">Remove</button></td></tr>`).join("")||`<tr><td class="mute">Nothing yet. Paste a link above.</td></tr>`}</tbody></table>
+  <h3>Held for review (${fmt(S.held&&S.held.total)})</h3><p class="lede">To be careful, posts from repost accounts, firms and shops, very frequent posters, and posts with no account name aren't shown until you approve them, account by account. Approved accounts appear at the next update (about 40 minutes).</p>
+  ${S.held&&S.held.accounts&&S.held.accounts.length?`<table><thead><tr><th>Account</th><th class="num">Posts</th><th>Why held</th><th>Examples</th><th></th></tr></thead><tbody>${S.held.accounts.slice(0,200).map(h=>{const appr=(S.cfg.igApproved||[]).includes(h.by);return `<tr><td>${h.by==="__noname__"?"<i>No account name</i>":esc(h.by)}</td><td class="num">${fmt(h.count)}</td><td class="mute">${esc(h.reason)}</td><td>${h.samples.map((u,i)=>`<a href="${esc(u)}" target="_blank" rel="noopener">${i+1}</a>`).join(" ")}</td><td>${appr?`<span class="pill ok">approved</span>`:`<button data-igok="${esc(h.by)}">Approve account</button>`}</td></tr>`}).join("")}</tbody></table>`:`<p class="mute">Nothing held${S.held?"":" (the list appears after the next update)"}.</p>`}
   <h3>Hide a post</h3><p class="lede">${fmt(S.ig&&S.ig.total)} posts come from your imported list. To take one down, paste its link.</p>
   <form id="ighf" class="row"><input id="ighu" type="url" placeholder="https://www.instagram.com/p/…" style="flex:1;max-width:520px" aria-label="Post to hide"><button>Hide from the site</button></form>
   <p class="mono mute">Hidden: ${fmt((S.cfg.igHidden||[]).length)}. Remove any post when the student asks.</p>`};
@@ -224,6 +228,7 @@ B.instagram=()=>{$("#igu").oninput=()=>{$("#ige").textContent=""};
     let by=$("#igb").value.trim().replace(/^@?/,"@");if(by==="@")by="";
     list.push({permalink,by:by.slice(0,40),added:Date.now()});if(await saveCfg("Added. It's on the site now."))render()};
   app.querySelectorAll("[data-igdel]").forEach(b=>b.onclick=async()=>{S.cfg.igPosts=(S.cfg.igPosts||[]).filter(p=>p.permalink!==b.dataset.igdel);if(await saveCfg("Removed from the site."))render()});
+  app.querySelectorAll("[data-igok]").forEach(b=>b.onclick=async()=>{const l=S.cfg.igApproved||(S.cfg.igApproved=[]);if(!l.includes(b.dataset.igok))l.push(b.dataset.igok);if(await saveCfg("Approved. Their posts appear at the next update."))render()});
   $("#ighf").onsubmit=async e=>{e.preventDefault();const m=$("#ighu").value.trim().match(/instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(p|reel|tv)\/([A-Za-z0-9_-]+)/);if(!m){toast("Paste a link to an Instagram post.");return}
     const pl=`https://www.instagram.com/${m[1]}/${m[2]}/`;S.cfg.igPosts=(S.cfg.igPosts||[]).filter(p=>p.permalink!==pl);const h=S.cfg.igHidden||(S.cfg.igHidden=[]);if(!h.includes(pl))h.push(pl);if(await saveCfg("Hidden. Gone from the site now (and from the list at the next update)."))render()}};
 
@@ -236,6 +241,7 @@ B.settings=()=>{$("#bf").onsubmit=async e=>{e.preventDefault();S.cfg.banner=$("#
 
 function bindSearch(){const q=$("#q");if(!q)return;q.oninput=()=>{S.q=q.value;const pos=q.selectionStart;render();const n=$("#q");n.focus();n.setSelectionRange(pos,pos)}}
 function bindModeration(){
+  app.querySelectorAll("[data-ighide]").forEach(b=>b.onclick=async()=>{const h=S.cfg.igHidden||(S.cfg.igHidden=[]);if(!h.includes(b.dataset.ighide))h.push(b.dataset.ighide);if(await saveCfg("Hidden from the site."))render()});
   app.querySelectorAll("[data-hidep]").forEach(b=>b.onclick=async()=>{const k=b.dataset.hidep,h=S.cfg.hiddenProjects;const i=h.indexOf(k);i<0?h.push(k):h.splice(i,1);if(await saveCfg(i<0?"Hidden from the site.":"Visible again."))render()});
   app.querySelectorAll("[data-ban]").forEach(b=>b.onclick=async()=>{const u=b.dataset.ban,l=S.cfg.banned;const i=l.indexOf(u);if(i<0&&!confirm(`Ban ${nameOf(u)}? All their work disappears from the site.`))return;i<0?l.push(u):l.splice(i,1);if(await saveCfg(i<0?"Banned.":"Unbanned."))render()});
   app.querySelectorAll("[data-dismiss]").forEach(b=>b.onclick=async()=>{(S.cfg.dismissed||(S.cfg.dismissed=[])).push(b.dataset.dismiss);S.cfg.dismissed=S.cfg.dismissed.slice(-2000);if(await saveCfg("Report dismissed."))render()});
