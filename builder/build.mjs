@@ -6,6 +6,7 @@
 // Only links and credits are stored: every image stays on Wikimedia or the museum's server.
 import fs from "node:fs/promises";
 import { createRequire } from "node:module";
+import { execFile } from "node:child_process";
 const require = createRequire(import.meta.url);
 const PWEngine = require("./engine.js");
 
@@ -72,6 +73,26 @@ await Promise.all([...Array(12)].map(async () => {
 }));
 log(`Carried over ${nc} published architects.`);
 
+// 4. Index file: a drawing as the cover wherever one exists, drawing-rich architects first on the site.
+async function writeIndex() {
+  const hero = {};
+  for (const a of idx.arch) {
+    const s = state.get(a.k);
+    if (s.dh) hero[a.q] = { b: s.dh.g, g: s.dh.g, s: s.dh.s, src: s.dh.src, full: s.dh.full, w: s.dh.w, h: s.dh.h, credit: s.dh.credit };
+    else if (idx.hero[a.q]) hero[a.q] = idx.hero[a.q];
+  }
+  const arch = idx.arch.map(a => { const s = state.get(a.k); return { ...a, ...(s.b ? { b: s.b, v: s.v } : {}), ...(s.dn != null ? { dn: s.dn } : {}), ...(s.dh ? { dh: s.dh } : {}), ...(s.w ? { w: s.w } : {}) }; });
+  await fs.writeFile(`${OUT}/index.json`, JSON.stringify({ built: Date.now(), arch, hero }));
+  return arch;
+}
+// Publish along the way (every 40 minutes), so a long run shows progress on the site.
+const deploy = () => new Promise(ok => {
+  if (!process.env.CLOUDFLARE_API_TOKEN) return ok(false);
+  execFile("npx", ["--yes", "wrangler@3", "pages", "deploy", "site", "--project-name", "pinup-wall", "--branch", "main", "--commit-dirty=true"], { env: process.env, maxBuffer: 1 << 24 }, e => { log(e ? "Interim deploy failed: " + e.message.split("\n")[0] : "Interim deploy done."); ok(!e); });
+});
+let lastDeploy = Date.now(), deploying = null;
+const maybeDeploy = async () => { if (deploying || Date.now() - lastDeploy < 40 * 60e3) return; lastDeploy = Date.now(); deploying = writeIndex().then(deploy).finally(() => { deploying = null; }); };
+
 // 3. Build the next batch
 const state = new Map(idx.arch.map(a => { const o = old.get(a.k) || {}; return [a.k, { b: o.b || 0, v: o.v || 1, dn: o.dn, dh: o.dh || null, w: o.w || null }]; }));
 const due = k => { const st = state.get(k); return st.v === RULES ? (st.b || 0) : 0; };
@@ -87,18 +108,12 @@ await Promise.all([0, 1, 2].map(async () => {
       state.set(a.k, { b: Date.now(), v: RULES, dn: doc.dn, dh: first || null, w: wallsOf(doc) });
       built++; drawings += doc.dn;
       log(`${a.n}: ${doc.dn} drawings on ${new Set(doc.sheets.map(s => s.g)).size} walls`);
+      maybeDeploy();
     } catch (e) { log(`${a.n}: failed (${e.message})`); }
   }
 }));
 
-// 4. Index file: a drawing as the cover wherever one exists, drawing-rich architects first on the site.
-const hero = {};
-for (const a of idx.arch) {
-  const s = state.get(a.k);
-  if (s.dh) hero[a.q] = { b: s.dh.g, g: s.dh.g, s: s.dh.s, src: s.dh.src, full: s.dh.full, w: s.dh.w, h: s.dh.h, credit: s.dh.credit };
-  else if (idx.hero[a.q]) hero[a.q] = idx.hero[a.q];
-}
-const arch = idx.arch.map(a => { const s = state.get(a.k); return { ...a, ...(s.b ? { b: s.b, v: s.v } : {}), ...(s.dn != null ? { dn: s.dn } : {}), ...(s.dh ? { dh: s.dh } : {}), ...(s.w ? { w: s.w } : {}) }; });
-await fs.writeFile(`${OUT}/index.json`, JSON.stringify({ built: Date.now(), arch, hero }));
+if (deploying) await deploying;
+const arch = await writeIndex();
 const total = arch.filter(a => a.b).length;
 log(`Built ${built} architects (${drawings} drawings). ${total} of ${arch.length} architects now have walls.`);
