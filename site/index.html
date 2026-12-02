@@ -220,7 +220,16 @@ mark{background:none;color:var(--ink);box-shadow:inset 0 -.45em 0 color-mix(in s
 @media(max-width:600px){.grid{columns:2;column-gap:12px}.board{columns:2}.favs{columns:2}.card .ttl{font-size:14px}
   .sh-row{grid-template-columns:60px minmax(0,1fr) 44px}.sh-row .sz,.sh-row .wh{grid-column:2/3}}
 @media(prefers-reduced-motion:reduce){.stage img.anim,.poster img{transition:none}}
-.xbar{margin:18px auto 0;max-width:1200px;padding:0 16px}.iggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;align-items:start}.igcard{margin:0;min-width:0}
+.xbar{margin:18px auto 0;max-width:1200px;padding:0 16px}.iggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;align-items:start}
+.poster.igp{aspect-ratio:1;background:#fff}
+.poster.igp iframe{position:absolute;left:0;top:-54px;width:100%;height:calc(100% + 420px);border:0;pointer-events:none;background:#fff}
+.poster.igp .ig{position:absolute;bottom:10px;left:10px;background:#141414cc;color:#fff;border-radius:999px;padding:3px 9px;font:700 10px 'Space Mono',monospace;z-index:2}
+.igwall{background:var(--wall);border-radius:18px;padding:clamp(28px,5vw,64px) 16px;display:grid;place-items:center;margin:8px 0 0}
+.igsheet{position:relative;background:#fbfaf6;padding:16px 16px 10px;border-radius:2px;box-shadow:0 1px 0 rgba(0,0,0,.06),0 22px 44px -20px rgba(0,0,0,.55);transform:rotate(-.5deg);width:min(500px,100%)}
+.igsheet::before,.igsheet::after{content:"";position:absolute;top:8px;width:11px;height:11px;border-radius:50%;background:var(--red);box-shadow:0 2px 3px rgba(0,0,0,.35);z-index:2}
+.igsheet::before{left:8px}.igsheet::after{right:8px}
+.igcred{display:flex;flex-wrap:wrap;gap:12px 36px;padding:18px 2px;border-bottom:1px solid var(--line,#ddd);font-size:15px}
+.igcred .mono{display:block;font-size:12px;color:var(--mute);margin-bottom:3px}.igcard{margin:0;min-width:0}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>(()=>{
 // pinup.wall on Supabase. Gives the site the same three things it uses inside Claude (a database, the
@@ -863,7 +872,7 @@ function draw(){
   $("#newBtn").hidden=!(S.uid&&S.db&&S.canWrite!==false);
   const chip=$("#meChip");chip.hidden=!hasMe;if(hasMe)chip.innerHTML=avatar(S.uid,36);
   if(wallCtl){wallCtl.destroy();wallCtl=null}
-  const fn={student:vFeed,instagram:vIG,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
+  const fn={student:vFeed,instagram:vIG,igpost:vIGPost,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
   const EX={feed:1,student:1,search:1,precedents:1,archive:1,instagram:1}[v.v];
   app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
@@ -924,15 +933,35 @@ function exploreBar(v){const on=k=>k==="feed"?(v.v==="feed"):v.v===k;const q=S.q
   return `<div class="xbar"><div class="seg" role="group" aria-label="Show">${[["feed","All"],["student","Student work"],...(window.PWIG&&PWIG.length?[["instagram","From Instagram"]]:[]),["precedents","Precedents"],["archive","Archive"]].map(([k,l])=>`<button data-xsrc="${k}" aria-pressed="${!q&&on(k)}">${l}</button>`).join("")}</div>${q&&v.v==="search"?`<p class="mono mute" style="text-align:center;font-size:12px;margin:8px 0 0">[ searching everything · <button class="link" data-xsrc="feed">clear</button> ]</p>`:""}</div>`}
 function precStrip(){const as=[...S.precArch.values()].sort((a,b)=>(b.dn||0)-(a.dn||0)||String(a.title).localeCompare(String(b.title))).slice(0,10);if(as.length<3)return "";
   return `<section class="sec" style="margin-top:48px"><div class="sec-h"><h2>Precedents to draw from</h2><button class="link" data-xsrc="precedents">All precedents</button></div><div class="grid">${as.map(archCard).join("")}</div></section>`}
-function vIG(){let mineHid=[];try{mineHid=JSON.parse(localStorage.getItem("pw-ighide")||"[]")}catch(e){}const hid=new Set((((window.PWADMIN||{}).igHidden)||[]).concat(mineHid)),ps=(window.PWIG||[]).filter(p=>!hid.has(p.permalink)),lim=S.lim||60,total=Math.max(ps.length,(window.PWIG_TOTAL||0)-hid.size);
-  if(ps.length&&!window.instgrm&&!document.getElementById("ig-embed")){const sc=document.createElement("script");sc.id="ig-embed";sc.async=true;sc.src="https://www.instagram.com/embed.js";document.body.appendChild(sc)}
-  setTimeout(()=>{try{window.instgrm&&instgrm.Embeds.process()}catch(e){}
-    document.querySelectorAll("[data-igreq]").forEach(b=>b.onclick=()=>{const why=(window.prompt("Ask pinup.wall to take this post down. Is it your work, or something else? (optional note)")??null);if(why===null)return;
-      let mine=[];try{mine=JSON.parse(localStorage.getItem("pw-reports")||"[]")}catch(e){}mine=mine.concat([{kind:"ig",permalink:b.dataset.igreq,reason:String(why||"Removal request").slice(0,300),at:Date.now()}]).slice(-50);
-      try{localStorage.setItem("pw-reports",JSON.stringify(mine));const h=JSON.parse(localStorage.getItem("pw-ighide")||"[]");h.push(b.dataset.igreq);localStorage.setItem("pw-ighide",JSON.stringify(h.slice(-500)))}catch(e){}
-      write("reports/"+S.uid,{items:mine}).then(()=>{toast("Request sent. It's hidden for you now, and the site owner will remove it.");render()}).catch(()=>toast("Couldn't send the request."))})},60);
-  return `<div class="head"><div class="mono mute">[ From Instagram ]</div><h1 class="doto">From Instagram</h1><p class="lede">Student projects shared publicly on Instagram under architecture hashtags. Each post is shown through Instagram's own embed: it stays on its owner's account, credited and linked, and disappears here if they delete it. Posts from repost and business accounts are left out. Want yours taken down? Use “Ask to remove” under it, or message pinup.wall on Instagram.</p></div>
-  ${ps.length?`<div class="iggrid">${ps.slice(0,lim).map(p=>`<figure class="igcard"><blockquote class="instagram-media" data-instgrm-permalink="${esc(p.permalink)}" data-instgrm-version="14" style="margin:0;max-width:540px;min-width:260px;width:100%"><a href="${esc(p.permalink)}" target="_blank" rel="noopener">View this post on Instagram</a></blockquote><figcaption class="mono mute" style="font-size:11px;margin-top:6px;display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span>${[p.by?`By ${esc(p.by)}`:"",p.tagged?`with ${esc(p.tagged)}`:"",p.tag?`#${esc(p.tag)}`:""].filter(Boolean).join(" · ")}</span>${S.canWrite!==false&&S.uid?`<button class="link mono" style="font-size:11px;white-space:nowrap" data-igreq="${esc(p.permalink)}">Your post? Ask to remove</button>`:""}</figcaption></figure>`).join("")}</div>${total>lim?`<div style="text-align:center;margin:24px 0"><button class="btn" data-xmore>Show more</button><p class="mono mute" style="font-size:12px">${Math.min(lim,ps.length).toLocaleString()} of ${total.toLocaleString()}</p></div>`:""}`:`<p class="mute">Nothing here yet.</p>`}`}
+const igHidden=()=>{let mine=[];try{mine=JSON.parse(localStorage.getItem("pw-ighide")||"[]")}catch(e){}return new Set((((window.PWADMIN||{}).igHidden)||[]).concat(mine))};
+const igCode=u=>(String(u).match(/instagram\.com\/(?:[^/]+\/)?(?:p|reel|tv)\/([A-Za-z0-9_-]+)/)||[])[1]||"";
+const igName=p=>p.by?(/\s/.test(p.by)?p.by:"@"+String(p.by).replace(/^@/,"")):"Instagram post";
+// A post as a card, like every other wall on the site: the post's picture (through Instagram's own embed), who made it, the hashtag.
+const igCard=p=>{const c=igCode(p.permalink);if(!c)return"";return `<div class="card"><button class="open" data-igopen="${esc(p.permalink)}" aria-label="${esc(igName(p))}, Instagram post">
+  <span class="poster igp"><iframe src="https://www.instagram.com/p/${esc(c)}/embed/" loading="lazy" tabindex="-1" aria-hidden="true" scrolling="no" title=""></iframe><i class="dot"></i><span class="ig">Instagram</span></span>
+  <span class="ttl">${esc(igName(p))}</span><span class="by"><span>${[p.tagged?`with ${esc(p.tagged)}`:"",p.tag?`#${esc(p.tag)}`:""].filter(Boolean).join(" · ")||"From Instagram"}</span></span></button></div>`};
+function igBind(){
+  if(!window.instgrm&&!document.getElementById("ig-embed")&&document.querySelector(".instagram-media")){const sc=document.createElement("script");sc.id="ig-embed";sc.async=true;sc.src="https://www.instagram.com/embed.js";document.body.appendChild(sc)}
+  setTimeout(()=>{try{window.instgrm&&instgrm.Embeds.process()}catch(e){}},60);
+  app.querySelectorAll("[data-igopen]").forEach(b=>b.onclick=()=>go({v:"igpost",pl:b.dataset.igopen}));
+  app.querySelectorAll("[data-igreq]").forEach(b=>b.onclick=()=>{const why=(window.prompt("Ask pinup.wall to take this post down. Is it your work, or something else? (optional note)")??null);if(why===null)return;
+    let mine=[];try{mine=JSON.parse(localStorage.getItem("pw-reports")||"[]")}catch(e){}mine=mine.concat([{kind:"ig",permalink:b.dataset.igreq,reason:String(why||"Removal request").slice(0,300),at:Date.now()}]).slice(-50);
+    try{localStorage.setItem("pw-reports",JSON.stringify(mine));const h=JSON.parse(localStorage.getItem("pw-ighide")||"[]");h.push(b.dataset.igreq);localStorage.setItem("pw-ighide",JSON.stringify(h.slice(-500)))}catch(e){}
+    write("reports/"+S.uid,{items:mine}).then(()=>{toast("Request sent. It's hidden for you now, and the site owner will remove it.");go({v:"instagram"})}).catch(()=>toast("Couldn't send the request."))})}
+function vIG(){const hid=igHidden(),ps=(window.PWIG||[]).filter(p=>!hid.has(p.permalink)),lim=S.lim||60,total=Math.max(ps.length,(window.PWIG_TOTAL||0)-hid.size);
+  setTimeout(igBind,0);
+  return `<div class="head"><div class="mono mute">[ From Instagram ]</div><h1 class="doto">From Instagram</h1><p class="lede">Student projects shared publicly on Instagram under architecture hashtags. Each post is shown through Instagram's own embed: it stays on its owner's account, credited and linked, and disappears here if they delete it. Posts from repost and business accounts are left out. Want yours taken down? Open it and use “Ask to remove”, or message pinup.wall on Instagram.</p></div>
+  ${ps.length?`<div class="grid">${ps.slice(0,lim).map(igCard).join("")}</div>${total>lim?`<div style="text-align:center;margin:24px 0"><button class="btn" data-xmore>Show more</button><p class="mono mute" style="font-size:12px">${Math.min(lim,ps.length).toLocaleString()} of ${total.toLocaleString()}</p></div>`:""}`:`<p class="mute">Nothing here yet.</p>`}`}
+// One post opened: pinned on the wall like a project, credits under it, more from the same hashtag.
+function vIGPost(v){const all=window.PWIG||[],p=all.find(x=>x.permalink===v.pl)||{permalink:v.pl},hid=igHidden();
+  setTimeout(igBind,0);
+  const when=p.ts?new Date(typeof p.ts==="number"&&p.ts<1e12?p.ts*1e3:p.ts):null,more=all.filter(x=>x.permalink!==p.permalink&&!hid.has(x.permalink)&&(!p.tag||x.tag===p.tag)).slice(0,8);
+  return `<div class="head"><div class="mono mute">[ From Instagram${p.tag?` · #${esc(p.tag)}`:""} ]</div><h1 class="doto">${esc(igName(p))}</h1>
+   <p class="lede">Shared on Instagram${p.by?` by ${esc(igName(p))}`:""}${p.tagged?`, with ${esc(p.tagged)}`:""}. Shown through Instagram's own embed: all rights stay with the author.</p>
+   <div class="row" style="justify-content:center;gap:10px;flex-wrap:wrap;margin-top:14px"><a class="btn r" href="${esc(p.permalink)}" target="_blank" rel="noopener">Open on Instagram</a><button class="btn" data-xsrc="instagram">Back to all posts</button>${S.canWrite!==false&&S.uid?`<button class="btn" data-igreq="${esc(p.permalink)}">Your post? Ask to remove</button>`:""}</div></div>
+   <section class="igwall" aria-label="Pin-up wall"><figure class="igsheet" style="margin:0"><blockquote class="instagram-media" data-instgrm-permalink="${esc(p.permalink)}" data-instgrm-version="14" style="margin:0;max-width:540px;min-width:260px;width:100%;box-shadow:none;border:0"><a href="${esc(p.permalink)}" target="_blank" rel="noopener">View this post on Instagram</a></blockquote></figure></section>
+   <div class="igcred"><div><span class="mono">Posted by</span>${esc(igName(p))}</div>${p.tagged?`<div><span class="mono">With</span>${esc(p.tagged)}</div>`:""}${p.tag?`<div><span class="mono">Found under</span>#${esc(p.tag)}</div>`:""}${when&&!isNaN(when)?`<div><span class="mono">Posted</span>${when.toLocaleDateString(undefined,{year:"numeric",month:"long",day:"numeric"})}</div>`:""}</div>
+   ${more.length?`<h2 style="margin:36px 0 14px">More${p.tag?` from #${esc(p.tag)}`:" from Instagram"}</h2><div class="grid">${more.map(igCard).join("")}</div>`:""}`}
 function vFeed(){
   let ps=allProjects();
   if(!S.db||(!ps.length&&!S.ready))ps=S.db?[]:[{...SAMPLE,owner:"sample"}];
