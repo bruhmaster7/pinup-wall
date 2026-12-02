@@ -222,20 +222,84 @@ mark{background:none;color:var(--ink);box-shadow:inset 0 -.45em 0 color-mix(in s
 @media(prefers-reduced-motion:reduce){.stage img.anim,.poster img{transition:none}}
 .xbar{margin:18px auto 0;max-width:1200px;padding:0 16px}.iggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;align-items:start}.igcard{margin:0;min-width:0}
 </style>
-<style>#newBtn,#meChip,[data-act="newProject"],[data-act="editProfile"],[data-act="startProfile"],[data-act="finder"],#bmk,.heart,[data-save]{display:none!important}
-.ro{position:sticky;top:0;z-index:50;display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;padding:8px 16px;font-size:13px;background:#111;color:#fff}.ro a{color:#fff;font-weight:600}</style><script>
-async function pwDrawings(){const L=await (await fetch("precdraw_list.json")).json(),all=[];for(const [a,arr] of Object.entries(L))for(const [f,b] of arr)all.push({a,f,b,k:"File:"+decodeURIComponent(f).replace(/_/g," ")});
-  const info={},T=h=>{const d=new DOMParser().parseFromString(String(h||""),"text/html");return (d.body.textContent||"").replace(/\s+/g," ").trim()};
-  for(let i=0;i<all.length;i+=40){const titles=all.slice(i,i+40).map(x=>x.k);try{const r=await (await fetch("https://commons.wikimedia.org/w/api.php?"+new URLSearchParams({action:"query",format:"json",formatversion:"2",origin:"*",prop:"imageinfo",iiprop:"url|size|extmetadata",iiurlwidth:"1280",iiextmetadatafilter:"LicenseShortName|Artist|LicenseUrl|DateTimeOriginal",titles:titles.join("|")}))).json();
-    const norm={};for(const n of (r.query&&r.query.normalized)||[])norm[n.to]=n.from;for(const p of (r.query&&r.query.pages)||[]){info[p.title]=p;if(norm[p.title])info[norm[p.title]]=p}}catch(e){}}
-  const docs={};for(const x of all){const p=info[x.k],ii=p&&p.imageinfo&&p.imageinfo[0];if(!ii)continue;const m=ii.extmetadata||{},full=ii.thumburl||ii.url,src=full.replace(/([\/-])1280px-/,"$1500px-");
-    const yr=(T((m.DateTimeOriginal||{}).value).match(/\b(1[2-9]\d\d|20[0-2]\d)\b/)||[])[0]||"";
-    (docs[x.a]=docs[x.a]||{sheets:[]}).sheets.push({src,full,t:x.b,s:"Drawing"+(yr?" · "+yr:""),w:ii.thumbwidth||ii.width,h:ii.thumbheight||ii.height,credit:{author:T((m.Artist||{}).value).slice(0,120)||"Unknown",licence:T((m.LicenseShortName||{}).value).slice(0,40),url:T((m.LicenseUrl||{}).value),source:ii.descriptionurl||""}})}
-  return docs}
-window.claude={use:async n=>{if(n!=="db")return null;let D={};try{D=await (await fetch("snapshot.json")).json()}catch(e){}
-  return {collection:c=>({onSnapshot:(ok)=>{if(c==="precdraw"){pwDrawings().then(d=>ok({docs:Object.entries(d).map(([id,x])=>({id,data:()=>x})),metadata:{fromCache:false}})).catch(()=>{});return ()=>{}}
-    const docs=Object.entries(D[c]||{}).map(([id,x])=>({id,data:()=>x}));setTimeout(()=>ok({docs,metadata:{fromCache:false}}),0);return ()=>{}}})}}};
-</script><script>// pinup.wall precedent engine. Finds architects on Wikidata and their drawings on Wikimedia Commons and the
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script><script>(()=>{
+// pinup.wall on Supabase. Gives the site the same three things it uses inside Claude (a database, the
+// signed-in user, and file storage) so the site's own code is unchanged:
+//  - Accounts: a guest account per browser, made automatically (no email). Upgradable later.
+//  - Database: one "docs" table (collection, id, data). Anyone can read; people can only write their own.
+//  - Files: the "sheets" storage bucket. Every image is screened for explicit content before upload.
+const SB_URL="https://gzcnkkazatenkbcpxuqi.supabase.co",SB_KEY="sb_publishable_9aInxcousPj2SHk54c1UGA_9XegfQ7w";
+const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:"pinupwall-auth"}});
+
+// Admin settings (from the admin site): banned accounts, hidden projects, and a banner message.
+sb.from("docs").select("data").eq("collection","admin").eq("id","config").maybeSingle().then(({data})=>{const c=data&&data.data;if(!c)return;window.PWADMIN=c;
+  if(c.banner){const b=document.createElement("div");b.setAttribute("role","status");b.style.cssText="background:#E0261B;color:#fff;padding:8px 14px;font:14px/1.4 system-ui,sans-serif;text-align:center";b.textContent=String(c.banner).slice(0,300);document.body.prepend(b)}
+  if(typeof render==="function")try{render()}catch(e){}}).catch(()=>{});
+const ready=(async()=>{let {data:{session}}=await sb.auth.getSession();
+  if(!session){const r=await sb.auth.signInAnonymously();session=r.data&&r.data.session}return session?session.user:null})();
+
+// Small notice for blocked uploads (the site's own toasts are internal to it).
+const notice=msg=>{let n=document.getElementById("pw-notice");if(!n){n=document.createElement("div");n.id="pw-notice";n.setAttribute("role","alert");
+    n.style.cssText="position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99999;max-width:min(520px,92vw);background:#111;color:#fff;padding:14px 18px;border-radius:12px;font:14px/1.45 system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.3)";document.body.appendChild(n)}
+  n.textContent=msg;n.style.display="block";clearTimeout(n._t);n._t=setTimeout(()=>{n.style.display="none"},7000)};
+
+// ---------- upload screening (NSFW.js, runs in the uploader's browser) ----------
+let modelP=null;
+const load=src=>new Promise((ok,no)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=()=>no(new Error("load"));document.head.appendChild(s)});
+const model=()=>modelP||(modelP=(async()=>{
+  if(!window.tf)await load("https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js");
+  if(!window.nsfwjs)await load("https://cdn.jsdelivr.net/npm/nsfwjs@4.2.1/dist/browser/nsfwjs.min.js");
+  await tf.ready();return nsfwjs.load("https://cdn.jsdelivr.net/gh/infinitered/nsfwjs@master/models/mobilenet_v2/",{size:224})})().catch(e=>{modelP=null;throw e}));
+async function screen(blob){if(!/^image\//.test(blob.type||"")||/svg/.test(blob.type))return {ok:true};
+  const m=await model();const bm=await createImageBitmap(blob);const s=Math.min(1,512/Math.max(bm.width,bm.height));
+  const c=document.createElement("canvas");c.width=Math.max(1,Math.round(bm.width*s));c.height=Math.max(1,Math.round(bm.height*s));c.getContext("2d").drawImage(bm,0,0,c.width,c.height);
+  const preds=await m.classify(c,5),p=Object.fromEntries(preds.map(x=>[x.className,x.probability]));
+  const explicit=(p.Porn||0)+(p.Hentai||0),sexy=p.Sexy||0;
+  return {ok:!(explicit>=0.6||sexy>=0.85),p}}
+window.pwScreen=screen;
+
+// ---------- database ----------
+const subs=new Map();// collection -> {rows:Map,listeners:Set}
+const snap=rows=>({docs:[...rows.values()].map(r=>({id:r.id,data:()=>r.data})),metadata:{fromCache:false}});
+const bucket=c=>{if(!subs.has(c))subs.set(c,{rows:new Map(),listeners:new Set(),started:false});return subs.get(c)};
+const push=c=>{const b=bucket(c);for(const f of b.listeners)try{f(snap(b.rows))}catch(e){}};
+async function start(c){const b=bucket(c);if(b.started)return;b.started=true;await ready;
+  const {data,error}=await sb.from("docs").select("id,data").eq("collection",c);if(error)throw error;
+  for(const r of data||[])b.rows.set(r.id,r);push(c);
+  sb.channel("docs-"+c).on("postgres_changes",{event:"*",schema:"public",table:"docs",filter:"collection=eq."+c},e=>{
+    if(e.eventType==="DELETE"){if(e.old&&e.old.id)b.rows.delete(e.old.id)}else if(e.new)b.rows.set(e.new.id,{id:e.new.id,data:e.new.data});push(c)}).subscribe()}
+const err=e=>{const x=new Error(e.message||"write failed");x.code=e.code==="42501"||/row-level security/i.test(e.message||"")?"invalid_argument":e.code||"unknown";return x};
+const db={
+  collection:c=>({onSnapshot:(ok,bad)=>{const b=bucket(c);b.listeners.add(ok);if(b.started)ok(snap(b.rows));start(c).catch(e=>bad&&bad(e));return ()=>b.listeners.delete(ok)}}),
+  doc:path=>{const i=path.indexOf("/"),c=path.slice(0,i),id=path.slice(i+1);return {
+    set:async data=>{const u=await ready;const {error}=await sb.from("docs").upsert({collection:c,id,data,owner:u&&u.id,updated_at:new Date().toISOString()});if(error)throw err(error);bucket(c).rows.set(id,{id,data});push(c)},
+    delete:async()=>{await ready;const {error}=await sb.from("docs").delete().eq("collection",c).eq("id",id);if(error)throw err(error);bucket(c).rows.delete(id);push(c)}}}};
+
+// ---------- the signed-in user ----------
+let admin=null;
+const user={
+  id:async()=>{const u=await ready;return u?u.id:null},
+  can:async()=>!!(await ready),
+  isOwner:async()=>{if(admin!==null)return admin;const u=await ready;if(!u)return admin=false;const {data}=await sb.from("admins").select("uid").eq("uid",u.id).maybeSingle();return admin=!!data},
+  profiles:async ids=>{const b=bucket("profiles"),out={};for(const id of ids){const r=b.rows.get(id);if(r&&r.data&&r.data.name)out[id]={name:String(r.data.name).slice(0,60)}}return out}};
+
+// ---------- files ----------
+const assets={
+  upload:async(blob,o)=>{const u=await ready;if(!u)throw Object.assign(new Error("not signed in"),{code:"auth"});
+    let v;try{v=await screen(blob)}catch(e){notice("Couldn't check that image for explicit content, so it wasn't uploaded. Check your connection and try again.");throw Object.assign(new Error("unscreened"),{code:"blocked"})}
+    if(!v.ok){notice("That image was blocked: it looks like explicit content. pinup.wall is for architecture work.");throw Object.assign(new Error("blocked"),{code:"blocked"})}
+    const type=(o&&o.type)||blob.type||"image/jpeg",ext=(type.split("/")[1]||"bin").replace("svg+xml","svg").replace("jpeg","jpg");
+    const path=`${u.id}/${Date.now().toString(36)}${Math.random().toString(36).slice(2,8)}.${ext}`;
+    const {error}=await sb.storage.from("sheets").upload(path,blob,{contentType:type,cacheControl:"31536000",upsert:false});if(error)throw err(error);
+    const url=sb.storage.from("sheets").getPublicUrl(path).data.publicUrl;return {id:path,url,sizeBytes:blob.size,contentType:type}},
+  delete:async id=>{const {error}=await sb.storage.from("sheets").remove([id]);if(error)throw err(error)},
+  list:async()=>{const u=await ready;const {data}=await sb.storage.from("sheets").list(u.id,{limit:1000});return {assets:(data||[]).map(f=>({id:u.id+"/"+f.name})),usage:{}}}};
+
+window.claude={use:async n=>n==="db"?db:n==="user"?user:n==="assets"?assets:null};
+window.pwSupabase=sb;
+})();
+
+// pinup.wall precedent engine. Finds architects on Wikidata and their drawings on Wikimedia Commons and the
 // Art Institute of Chicago, and shapes them into pin-up walls: 7-8 drawings and one photograph per building.
 // Shared by the daily builder (Node, on GitHub Actions) and the site itself (in the browser, as a fallback).
 // Nothing is copied: every sheet points at the image on Wikimedia or the museum's own server.
@@ -565,7 +629,7 @@ const orig=window.claude.use;window.claude.use=async n=>{const db=await orig(n);
     loadIndex().then(()=>moreSurvey()).then(()=>moreSurvey()).then(probeAll).catch(()=>{});return ()=>{}}}}};
 })();
 </script><style>img.pcov,.sheet img,#big,.mini img,.mw img{background:#fff}</style></head>
-<body><div class="ro">You're viewing a read-only copy of pinup.wall. To pin projects, save and leave crits, <a href="https://claude.ai/artifact/LGdqUrr1uY52KyWQ7v6h2Q" target="_blank" rel="noopener">open the live site</a>.</div>
+<body>
 <header class="top"><div class="topin">
   <button class="brand doto" id="home" aria-label="pinup.wall home">pinup.wall<i></i></button>
   <form class="search" id="sForm" role="search"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16.5 16.5 L21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -612,7 +676,7 @@ const SAMPLE={id:"ebeddy",discipline:"Architecture",title:"E.B. Eddy Art School"
   {src:"img/t7.jpg",full:"img/f7.jpg",t:"Floor Plans, Levels 0–5",s:"1:350",w:24,h:48,x:102,y:29}]};
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const okSrc=s=>typeof s==="string"&&(/^https:\/\/commons\.wikimedia\.org\/wiki\/Special:FilePath\/[^\s"<>]+$/.test(s)||/^https:\/\/www\.artic\.edu\/iiif\/2\/[^\s"<>]+$/.test(s)||/^https:\/\/[^\s"<>]+$/.test(s)||/^https:\/\/(upload|thumb)\.wikimedia\.org\/[^\s"<>]+$/.test(s)||/^img\/([tf]\d\.jpg|me\.png|demo\/[a-z0-9-]+\.jpg|pre\/[a-z0-9-]+\/[a-z0-9-]+\.jpg)$/.test(s)||/^\/_blob\/[A-Za-z0-9_-]{8,80}$/.test(s));
+const okSrc=s=>typeof s==="string"&&(/^https:\/\/(upload|thumb)\.wikimedia\.org\/[^\s"<>]+$/.test(s)||/^https:\/\/commons\.wikimedia\.org\/wiki\/Special:FilePath\/[^\s"<>]+$/.test(s)||/^https:\/\/www\.artic\.edu\/iiif\/2\/[^\s"<>]+$/.test(s)||/^https:\/\/[^\s"<>]+$/.test(s)||/^https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/sheets\/[^\s"<>]+$/.test(s)||/^img\/([tf]\d\.jpg|me\.png|demo\/[a-z0-9-]+\.jpg|pre\/[a-z0-9-]+\/[a-z0-9-]+\.jpg)$/.test(s)||/^\/_blob\/[A-Za-z0-9_-]{8,80}$/.test(s));
 const num=(v,d)=>{v=+v;return isFinite(v)?v:d};
 const fmt=n=>String(Math.round(n*100)/100);
 const $=s=>document.querySelector(s);
@@ -666,7 +730,7 @@ const S={db:null,user:null,assets:null,uid:null,canWrite:null,ready:false,slow:f
 const isDemoUser=uid=>!!(S.profiles.get(uid)||{}).demo;
 const isDemo=p=>!!(p&&(p.demo||isDemoUser(p.owner)));
 const isPA=u=>typeof u==="string"&&u.startsWith("pa:");const archOf=u=>S.precArch.get(u);
-const nameOf=uid=>uid==="archive"?"Public domain archive":isPA(uid)?(t=>/ · /.test(t)?t:t+" precedents")((archOf(uid)||{}).title||"Architect"):uid==="sample"?"Sample":isDemoUser(uid)?String(S.profiles.get(uid).demoName||"Test user").slice(0,40):(S.names[uid]&&S.names[uid].name)||(uid==="u_qWYgAXD__pD2MfHAc3F6hg"?"Jason Chong":uid===S.uid?"You":"Someone");
+const nameOf=uid=>uid==="archive"?"Public domain archive":isPA(uid)?(t=>/ · /.test(t)?t:t+" precedents")((archOf(uid)||{}).title||"Architect"):uid==="sample"?"Sample":isDemoUser(uid)?String(S.profiles.get(uid).demoName||"Test user").slice(0,40):(S.names[uid]&&S.names[uid].name)||((S.profiles.get(uid)||{}).name)||(uid===S.uid?"You":"Someone");
 const allProjects=()=>{const A=window.PWADMIN||{},ban=new Set(A.banned||[]),hid=new Set(A.hiddenProjects||[]);const out=[];for(const [uid,list] of S.projects)for(const p of list)if(p&&p.id&&S.profiles.has(uid)&&discOf(p)==="Architecture"&&!ban.has(uid)&&!hid.has(uid+"|"+p.id))out.push({...p,owner:uid});return out};
 const findProject=(uid,id)=>uid==="archive"?S.archive.get(id):isPA(uid)?((archOf(uid)||{}).projects||new Map()).get(id):(S.projects.get(uid)||[]).find(p=>p.id===id);
 const key=(uid,id)=>uid+"|"+id;
@@ -948,7 +1012,7 @@ async function importPrecedents(pl){if(!S.isOwner||!S.assets||!S.db){toast("Only
     if(!meta.has(id)&&it.archName)meta.set(id,{title:String(it.archName).slice(0,80),year:String(it.archYear||"").slice(0,11),blurb:String(it.archBlurb||"").slice(0,200)});
     try{const r=await S.assets.upload(b,{type:"image/jpeg"});const [w,h]=sizeFor(num(it.pw,1)/num(it.ph,1));
       const cdn=typeof it.cdn==="string"&&/^https:\/\/upload\.wikimedia\.org\/[^\s"<>]+$/.test(it.cdn)?it.cdn:"";
-      if(!by.has(id))by.set(id,[]);by.get(id).push({src:"/_blob/"+r.id,full:"/_blob/"+r.id,cdn,t:String(it.t||"Drawing").slice(0,80),s:String(it.s||"Drawing").slice(0,120),...(it.g?{g:String(it.g).slice(0,80)}:{}),w,h,credit:cr});n++}
+      if(!by.has(id))by.set(id,[]);by.get(id).push({src:(r.url||"/_blob/"+r.id),full:(r.url||"/_blob/"+r.id),cdn,t:String(it.t||"Drawing").slice(0,80),s:String(it.s||"Drawing").slice(0,120),...(it.g?{g:String(it.g).slice(0,80)}:{}),w,h,credit:cr});n++}
     catch(e){skip++;if(e&&e.code==="quota_or_state"){toast("Storage is full.");break}}}
   for(const [id,arr] of by){const prev=S.precdraw.get(id)||{},old=(prev.sheets||[]).filter(x=>!arr.some(y=>y.credit.source&&y.credit.source===(x.credit||{}).source));
     const m=meta.get(id)||{},doc={...(prev.title?{title:prev.title,year:prev.year||"",blurb:prev.blurb||""}:m.title?m:{}),sheets:old.concat(arr).slice(0,150)};S.precdraw.set(id,doc);try{await write("precdraw/"+id,doc)}catch(e){}}
@@ -970,7 +1034,7 @@ function vFinder(){const href="javascript:"+encodeURIComponent(FINDER);
   ${S.isOwner?`<div class="steps" style="list-style:none;padding:0;border-top:1px solid var(--soft);padding-top:22px"><h2 class="doto" style="margin:0;font-size:26px">Precedent builder</h2>
    <p>Only you see this. A second bookmark that fills the Precedents section in bulk: give it a list of architects and it finds their best-documented buildings on Wikidata, then several freely licensed drawings and photographs of each on Wikimedia Commons. It runs in one browser tab. Nothing is downloaded, installed or written to your computer; closing the tab discards it all.</p>
    <p>Drag <a class="btn red mono" id="bmk2" href="${esc("javascript:"+encodeURIComponent(BUILDER))}">pinup builder</a> to your bookmarks bar, or <button class="link" id="cpB2" type="button">copy its code</button>. Open any Commons page, click it, choose how many buildings, drawings and photos you want, and press Start. Batches appear as it goes: copy each one, then paste it here. Images already on the site are skipped, and each architect page has a button to remove what was imported.</p></div>`:""}`}
-const archCard=a=>{const ps=[...a.projects.values()].sort((x,y)=>y.sheets.filter(s=>/^(Drawing|Model)/.test(String(s.s||""))).length-x.sheets.filter(s=>/^(Drawing|Model)/.test(String(s.s||""))).length),c=ps.map(p=>coverOf(p)).find(Boolean),nd=ps.reduce((t,p)=>t+p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,0);
+const archCard=a=>{const ps=[...a.projects.values()],c=ps.map(p=>coverOf(p)).find(Boolean),nd=ps.reduce((t,p)=>t+p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,0);
   return `<div class="card"><button class="open" data-prof="${esc(a.id)}" aria-label="${esc(a.title)} precedents"><span class="poster" style="aspect-ratio:.8">${c?`<img class="pcov" src="${esc(c)}" alt="" loading="lazy">`:""}</span><span class="ttl">${esc(a.title)}</span><span class="by"><span>${esc(a.year||"")} · ${ps.length} building${ps.length===1?"":"s"}${nd?` · ${nd} drawings`:""}</span></span></button></div>`};
 const nDraw=p=>(p.sheets||[]).filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length;
 const isDrawCover=p=>/^(Drawing|Model)/.test(String(((p.sheets||[])[num(p.cover,0)]||{}).s||""));
@@ -1056,6 +1120,7 @@ function vEditProfile(){
       <button type="button" class="btn" id="pfNoPhoto" ${okSrc(p.photo)?"":"hidden"}>Use an icon instead</button></div></div></fieldset>
    <fieldset style="border:0;padding:0;margin:0"><legend class="mono" style="margin-bottom:10px">Or pick an icon</legend><div class="icons" role="radiogroup" aria-label="Icon">${Object.keys(ICONS).map(k=>`<button type="button" class="icon-opt" role="radio" data-icon="${k}" aria-checked="${p.icon===k}"><span class="av" style="width:88px;height:88px">${iconSvg(k,p.accent,nameOf(S.uid),ICONS[k].n)}</span><span class="mono" style="font-size:11px">${ICONS[k].n}</span></button>`).join("")}</div></fieldset>
    <fieldset style="border:0;padding:0;margin:0"><legend class="mono" style="margin-bottom:10px">Pin colour</legend><div style="display:flex;gap:12px" role="radiogroup" aria-label="Pin colour">${ACCENTS.map(c=>`<button type="button" class="swatch" role="radio" aria-label="${c}" data-acc="${c}" aria-checked="${p.accent===c}" style="background:${c}"></button>`).join("")}</div></fieldset>
+   <label class="l"><span class="mono">Display name</span><input class="i" id="pfName" maxlength="60" value="${esc(p.name||"")}" placeholder="Your name" autocomplete="name"></label>
    <label class="l"><span class="mono">School</span><input class="i" id="pfSchool" maxlength="80" value="${esc(p.school||"")}" placeholder="Carleton University"></label>
    <label class="l"><span class="mono">Bio</span><textarea class="i" id="pfBio" maxlength="300" placeholder="Third-year architecture. Light, ruins, reused mills.">${esc(p.bio||"")}</textarea></label>
    <div style="display:flex;gap:8px"><button class="btn solid mono" type="submit">Save profile</button><button class="btn mono" type="button" data-act="back">Cancel</button></div></form>`}
@@ -1159,10 +1224,10 @@ function bindProfileForm(){
   const pf=$("#pfPhoto");if(pf)pf.onchange=async()=>{const file=pf.files[0];if(!file)return;try{toast("Uploading…");const img=await loadImg(file);
       const n=Math.min(img.naturalWidth,img.naturalHeight),k=Math.min(1,480/n),c=document.createElement("canvas");c.width=c.height=Math.round(n*k);
       c.getContext("2d").drawImage(img,(img.naturalWidth-n)/2,(img.naturalHeight-n)/2,n,n,0,0,c.width,c.height);
-      const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",.88));const r=await S.assets.upload(blob,{type:"image/jpeg"});cur.photo="/_blob/"+r.id;prev();toast("Looks good. Save to keep it.")}
+      const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",.88));const r=await S.assets.upload(blob,{type:"image/jpeg"});cur.photo=(r.url||"/_blob/"+r.id);prev();toast("Looks good. Save to keep it.")}
     catch(e){toast(e&&e.code==="too_large"?"That photo is too big.":"That photo didn't upload.")}};
   f.onsubmit=async e=>{e.preventDefault();
-    const p={...(okSrc(cur.photo)?{photo:cur.photo}:{}),icon:ICONS[cur.icon]?cur.icon:"pin",accent:ACCENTS.includes(cur.accent)?cur.accent:ACCENTS[0],school:$("#pfSchool").value.trim().slice(0,80),bio:$("#pfBio").value.trim().slice(0,300),favs:Array.isArray(cur.favs)?cur.favs.slice(0,4):[],since:cur.since||Date.now()};
+    const p={...(okSrc(cur.photo)?{photo:cur.photo}:{}),icon:ICONS[cur.icon]?cur.icon:"pin",accent:ACCENTS.includes(cur.accent)?cur.accent:ACCENTS[0],name:$("#pfName").value.trim().slice(0,60),school:$("#pfSchool").value.trim().slice(0,80),bio:$("#pfBio").value.trim().slice(0,300),favs:Array.isArray(cur.favs)?cur.favs.slice(0,4):[],since:cur.since||Date.now()};
     S.profiles.set(S.uid,p);go({v:"profile",uid:S.uid});await write("profiles/"+S.uid,p).then(()=>toast("Profile saved.")).catch(()=>{})};
 }
 
@@ -1179,7 +1244,7 @@ async function importFinder(pl){const d=draft;if(!d||!S.assets){toast("Uploading
   for(let k=0;k<list.length;k++){const it=list[k]||{};msg.textContent=`Adding ${k+1} of ${list.length}…`;
     const cr=cleanCredit(it.credit),b=typeof it.data==="string"&&it.data.length<6e6?b64blob(it.data):null;if(!cr||!b){skip++;continue}
     try{const r=await S.assets.upload(b,{type:"image/jpeg"});const [w,h]=sizeFor(num(it.pw,1)/num(it.ph,1));
-      d.sheets.push({src:"/_blob/"+r.id,full:"/_blob/"+r.id,t:String(it.t||"Untitled").slice(0,80),s:String(it.s||"").slice(0,40),w,h,x:0,y:0,credit:cr});n++}
+      d.sheets.push({src:(r.url||"/_blob/"+r.id),full:(r.url||"/_blob/"+r.id),t:String(it.t||"Untitled").slice(0,80),s:String(it.s||"").slice(0,40),w,h,x:0,y:0,credit:cr});n++}
     catch(e){skip++;if(e&&e.code==="quota_or_state"){toast("Storage is full.");break}}}
   if(!d.title.trim())d.title=String(pl.title||"").slice(0,80);
   packSheets(d,start);msg.textContent="";render();toast(n?`${n} added with credits${skip?` · ${skip} skipped`:""}. Check them, then Pin.`:"Nothing could be added. Copy them again from the finder.")}
@@ -1190,7 +1255,7 @@ async function addPdf(file,d,msg){const L=await loadPdf();const doc=await L.getD
     const c=document.createElement("canvas");c.width=Math.round(vp.width);c.height=Math.round(vp.height);const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:g,viewport:vp}).promise;
     const full=await new Promise(r=>c.toBlob(r,"image/jpeg",.88)),img=await loadImg(full),thumb=await shrink(img,1600);
     const rt=await S.assets.upload(thumb,{type:"image/jpeg"}),rf=await S.assets.upload(full,{type:"image/jpeg"});
-    const cl=x=>Math.min(240,Math.max(4,Math.round(x/72*4)/4));d.sheets.push({src:"/_blob/"+rt.id,full:"/_blob/"+rf.id,t:(n>1?base+" p."+i:base).slice(0,60),s:"",w:cl(v1.width),h:cl(v1.height),x:0,y:0});pg.cleanup()}
+    const cl=x=>Math.min(240,Math.max(4,Math.round(x/72*4)/4));d.sheets.push({src:(rt.url||"/_blob/"+rt.id),full:(rf.url||"/_blob/"+rf.id),t:(n>1?base+" p."+i:base).slice(0,60),s:"",w:cl(v1.width),h:cl(v1.height),x:0,y:0});pg.cleanup()}
   if(doc.numPages>40)toast("Only the first 40 pages were added.");doc.destroy()}
 async function addFiles(files){const d=draft;if(!d||!S.assets){toast("Uploading needs Contributor access.");return}
   files=files.filter(f=>/^image\/(png|jpeg|webp)$/.test(f.type)||isPdf(f));if(!files.length){toast("Drop PNG, JPG or PDF files.");return}
@@ -1201,7 +1266,7 @@ async function addFiles(files){const d=draft;if(!d||!S.assets){toast("Uploading 
         const [w,h]=sizeFor(ar);
         const thumb=await shrink(img,1600);const full=file.size<=20*1024*1024?file:await shrink(img,4000);
         const rt=await S.assets.upload(thumb,{type:"image/jpeg"});const rf=full===file?await S.assets.upload(file):await S.assets.upload(full,{type:"image/jpeg"});
-        d.sheets.push({src:"/_blob/"+rt.id,full:"/_blob/"+rf.id,t:file.name.replace(/\.[^.]+$/,"").slice(0,60),s:"",w,h,x:0,y:0})}
+        d.sheets.push({src:(rt.url||"/_blob/"+rt.id),full:(rf.url||"/_blob/"+rf.id),t:file.name.replace(/\.[^.]+$/,"").slice(0,60),s:"",w,h,x:0,y:0})}
       catch(e){toast(e&&e.code==="too_large"?"That file is over 20 MB.":e&&e.code==="quota_or_state"?"Storage is full.":"An image didn't upload.")}}
   if(!d.title.trim()&&d.sheets.length){const t=String(d.sheets[0].t||"").replace(/[_-]+/g," ").replace(/\s+/g," ").trim();d.title=t.charAt(0).toUpperCase()+t.slice(1)}
   packSheets(d,start);if(msg)msg.textContent="";render()}

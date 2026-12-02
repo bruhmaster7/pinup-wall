@@ -50,10 +50,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 </head>
 <body>
 <div id="app"><p class="mono mute" style="padding:20px">Loading…</p></div>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script>
 (()=>{
-const SB_URL="__SB_URL__",SB_KEY="__SB_KEY__",REPO="bruhmaster7/pinup-wall";
+const SB_URL="https://gzcnkkazatenkbcpxuqi.supabase.co",SB_KEY="sb_publishable_9aInxcousPj2SHk54c1UGA_9XegfQ7w",REPO="bruhmaster7/pinup-wall";
 const SOURCES=[["architects","Architect walls (Wikidata, Commons, museums)"],["tub","Architekturmuseum TU Berlin"],["arkdes","ArkDes, Sweden"],["albertina","Albertina, Vienna"],["labw","Landesarchiv Baden-Württemberg"],["fotothek","Deutsche Fotothek"],["rijks","Rijksmuseum"],["habs","Historic American Buildings Survey"],["haer","Historic American Engineering Record"],["folders","Wikimedia Commons drawing folders"],["instagram","Instagram highlights"]];
 const $=s=>document.querySelector(s),app=$("#app");
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
@@ -70,17 +70,17 @@ const S={tab:"overview",me:null,cfg:{hidden:[],sources:{},banned:[],hiddenProjec
 // ---------- sign in: a 6-digit code to the admin's email; only accounts listed as admins get in ----------
 function loginView(step,email,msg){
   app.innerHTML=`<form class="login" id="lf" novalidate><h1>pinup<b style="color:var(--red)">.</b>wall admin</h1>
-   <p class="mute" style="margin:0">${step==="code"?`We sent a 6-digit code to <b>${esc(email)}</b>. It expires in an hour.`:"Sign in with the code we email you. Only the site's admin can get in."}</p>
+   <p class="mute" style="margin:0">${step==="code"?`We emailed a sign-in link to <b>${esc(email)}</b>. Open it on this device and you'll land here, signed in. If the email shows a 6-digit code instead, enter it below.`:"Sign in with a link we email you. Only the site's admin can get in."}</p>
    ${!connected?`<p class="err">The admin site isn't connected to Supabase yet. It works once the Supabase setup is finished.</p>`:""}
-   <label>${step==="code"?"Code":"Email"}<input id="lv" ${step==="code"?`inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"`:`type="email" autocomplete="email"`} required ${connected?"":"disabled"}></label>
-   <div class="row"><button class="r" ${connected?"":"disabled"}>${step==="code"?"Sign in":"Email me a code"}</button>${step==="code"?`<button type="button" class="q" id="back">Use another email</button>`:""}</div>
+   <label>${step==="code"?"Code (only if the email has one)":"Email"}<input id="lv" ${step==="code"?`inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}"`:`type="email" autocomplete="email"`} required ${connected?"":"disabled"}></label>
+   <div class="row"><button class="r" ${connected?"":"disabled"}>${step==="code"?"Sign in with code":"Email me a sign-in link"}</button>${step==="code"?`<button type="button" class="q" id="back">Use another email</button>`:""}</div>
    <p class="err" id="le" role="alert">${esc(msg||"")}</p></form>`;
   const v=$("#lv");v&&v.focus();
   $("#back")&&($("#back").onclick=()=>loginView("email"));
   v&&(v.oninput=()=>{$("#le").textContent=""});
   $("#lf").onsubmit=async e=>{e.preventDefault();if(!connected)return;const val=v.value.trim();const btn=$("#lf button.r");
     if(step==="email"){if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(val)){$("#le").textContent="Enter a valid email address.";return}
-      btn.disabled=true;const {error}=await sb.auth.signInWithOtp({email:val,options:{shouldCreateUser:false}});btn.disabled=false;
+      btn.disabled=true;const {error}=await sb.auth.signInWithOtp({email:val,options:{shouldCreateUser:false,emailRedirectTo:location.origin+"/admin/"}});btn.disabled=false;
       // Same answer whether or not the address is an admin, so the page doesn't reveal who is.
       if(error&&!/signups not allowed|not found/i.test(error.message)){$("#le").textContent=error.message;return}
       loginView("code",val)}
@@ -217,7 +217,7 @@ V.instagram=()=>{const ps=(S.ig&&S.ig.posts)||[];return `<h2>Instagram</h2><p cl
 V.settings=()=>`<h2>Settings</h2>
   <h3>Site banner</h3><p class="lede">A short notice shown across the top of the site. Leave it empty for none.</p>
   <form id="bf" class="row"><input id="bn" maxlength="300" value="${esc(S.cfg.banner||"")}" style="flex:1;max-width:600px" aria-label="Banner text"><button class="r">Save banner</button></form>
-  <h3>Your sign-in</h3><p class="lede">You sign in with a code sent to your email. Turn on 2-step verification in your Google account: it's what protects this site. You're signed out after 8 hours away.</p>
+  <h3>Your sign-in</h3><p class="lede">You sign in with a link sent to your email. Turn on 2-step verification in your Google account: it's what protects this site. You're signed out after 8 hours away.</p>
   <h3>Data</h3><p class="lede">Settings live in the Supabase database (docs → admin/config). The builder reads them at the start of every run.</p>`;
 B.settings=()=>{$("#bf").onsubmit=async e=>{e.preventDefault();S.cfg.banner=$("#bn").value.trim();await saveCfg(S.cfg.banner?"Banner saved. Visitors see it on their next visit.":"Banner removed.")}};
 
