@@ -1,16 +1,16 @@
 name: Build precedents
 
-# Once a day: refresh the architect index, build the next batch of architect walls,
-# and redeploy pinup-wall.pages.dev. About an hour a run keeps a private repository inside
-# GitHub's 2,000 free minutes a month. Run it by hand from the Actions tab at any time.
+# Every 6 hours: refresh the architect index, build the next batch of architect walls,
+# and redeploy pinup-wall.pages.dev. The repository is public, so GitHub Actions minutes are free.
+# Run it by hand from the Actions tab at any time.
 on:
   schedule:
-    - cron: "17 8 * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
     inputs:
       batch:
         description: "Architects to build this run"
-        default: "150"
+        default: "600"
 
 permissions:
   contents: read
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,8 +31,8 @@ jobs:
       - name: Build architect walls
         run: node builder/build.mjs
         env:
-          BATCH: ${{ inputs.batch || '150' }}
-          MAX_MIN: "55"
+          BATCH: ${{ inputs.batch || '600' }}
+          MAX_MIN: "290"
       - name: Deploy to Cloudflare Pages
         run: npx --yes wrangler@3 pages deploy site --project-name pinup-wall --branch main --commit-dirty=true
         env:

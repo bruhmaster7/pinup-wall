@@ -5,7 +5,7 @@ Live at https://pinup-wall.pages.dev
 
 ## How precedents get onto the site
 
-A builder runs on GitHub Actions once a day (about an hour, inside the free 2,000 minutes a month) (`.github/workflows/build.yml`):
+A builder runs on GitHub Actions every 6 hours (`.github/workflows/build.yml`):
 
 1. It refreshes the list of architects from Wikidata (architects with 3+ buildings, most documented first).
 2. It builds the next batch of architects, never-built first, then the oldest. For each building it
