@@ -18,7 +18,9 @@ const BATCH = +process.env.BATCH || 150;
 const RULES = 2;
 const MAX_MS = (+process.env.MAX_MIN || 300) * 60e3;
 // Public-domain survey collections go first (most projects per hour); architects get the rest of the run.
-const SURVEY_MS = (+process.env.SURVEY_MIN || 200) * 60e3;
+const SURVEY_MS = (+process.env.SURVEY_MIN || 150) * 60e3;
+// Image tagging (CLIP) gets this long each run, after the survey collections.
+const TAG_MS = (+(process.env.TAG_MIN ?? 75)) * 60e3;
 const UA = "pinup-wall-builder/1.0 (https://pinup-wall.pages.dev; architecture pin-up site)";
 const t0 = Date.now();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -84,9 +86,36 @@ async function writeIndex() {
     if (s.dh) hero[a.q] = { b: s.dh.g, g: s.dh.g, s: s.dh.s, src: s.dh.src, full: s.dh.full, w: s.dh.w, h: s.dh.h, credit: s.dh.credit };
     else if (idx.hero[a.q]) hero[a.q] = idx.hero[a.q];
   }
-  const arch = idx.arch.map(a => { const s = state.get(a.k); return { ...a, ...(s.b ? { b: s.b, v: s.v } : {}), ...(s.dn != null ? { dn: s.dn } : {}), ...(s.dh ? { dh: s.dh } : {}), ...(s.w ? { w: s.w } : {}) }; });
+  const arch = idx.arch.map(a => { const s = state.get(a.k); return { ...a, ...(s.b ? { b: s.b, v: s.v } : {}), ...(s.dn != null ? { dn: s.dn } : {}), ...(s.dh ? { dh: s.dh } : {}), ...(s.w ? { w: s.w.map(w => ({ ...w, t: tagsFor(a.k, w.g, w.c && w.c.src) })) } : {}) }; });
+  archEntries = arch.filter(a => a.w);
   await fs.writeFile(`${OUT}/index.json`, JSON.stringify({ built: Date.now(), arch, hero }));
   return arch;
+}
+// Image tags: src -> "plan,greek,stone", kept in data/tags/c<i>.json shards and carried over between runs.
+const TAGS = new Map(), wallSrc = new Map();
+{ const tm = await pull("data/tags/meta.json"); const n = (tm && tm.shards) || 0; const ids = [...Array(n).keys()];
+  await Promise.all([0, 1, 2, 3].map(async () => { while (ids.length) { const d = await pull("data/tags/c" + ids.pop() + ".json"); if (d) for (const [k, v] of Object.entries(d)) TAGS.set(k, v); } }));
+  log(`Carried over tags for ${TAGS.size} images.`); }
+const tagsFor = (k, g, cover) => { const cnt = new Map();
+  for (const s of (wallSrc.get(k + "|" + g) || (cover ? [cover] : []))) for (const id of String(TAGS.get(s) || "").split(",").filter(Boolean)) cnt.set(id, (cnt.get(id) || 0) + 1);
+  const t = [...cnt].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 8); return t.length ? t : undefined; };
+let surveyEntries = [], archEntries = [];
+async function writeTags() {
+  await fs.mkdir(OUT + "/tags/idx", { recursive: true });
+  const all = [...TAGS], SH = 20000; let shards = 0;
+  for (let i = 0; i < all.length; i += SH) await fs.writeFile(`${OUT}/tags/c${shards++}.json`, JSON.stringify(Object.fromEntries(all.slice(i, i + SH))));
+  // One index file per tag: the walls carrying it, grouped by collection, so search can reach walls not loaded yet.
+  const by = new Map();
+  for (const e of archEntries.concat(surveyEntries)) for (const w of e.w || []) if ((w.n || 0) >= 5) for (const id of w.t || []) {
+    if (!by.has(id)) by.set(id, []); by.get(id).push([e, w]); }
+  const { WORDS } = await import("./tagger.mjs");
+  for (const [id, l] of by) {
+    l.sort((x, y) => (y[1].n || 0) - (x[1].n || 0)); const grp = new Map();
+    for (const [e, w] of l.slice(0, 1500)) { if (!grp.has(e.k)) grp.set(e.k, { k: e.k, n: e.n, y: e.y || "", d: e.d || "", dn: e.dn, w: [] }); grp.get(e.k).w.push(w); }
+    await fs.writeFile(`${OUT}/tags/idx/${id}.json`, JSON.stringify({ arch: [...grp.values()], hero: {} }));
+  }
+  await fs.writeFile(`${OUT}/tags/words.json`, JSON.stringify({ words: WORDS, tags: [...by.keys()] }));
+  await fs.writeFile(`${OUT}/tags/meta.json`, JSON.stringify({ shards, images: TAGS.size }));
 }
 // Publish along the way (every 40 minutes), so a long run shows progress on the site.
 const deploy = () => new Promise(ok => {
@@ -94,7 +123,7 @@ const deploy = () => new Promise(ok => {
   execFile("npx", ["--yes", "wrangler@3", "pages", "deploy", "site", "--project-name", "pinup-wall", "--branch", "main", "--commit-dirty=true"], { env: process.env, maxBuffer: 1 << 24 }, e => { log(e ? "Interim deploy failed: " + e.message.split("\n")[0] : "Interim deploy done."); ok(!e); });
 });
 let lastDeploy = Date.now(), deploying = null;
-const maybeDeploy = async () => { if (deploying || Date.now() - lastDeploy < 40 * 60e3) return; lastDeploy = Date.now(); deploying = writeIndex().then(writeSurvey).then(deploy).finally(() => { deploying = null; }); };
+const maybeDeploy = async () => { if (deploying || Date.now() - lastDeploy < 40 * 60e3) return; lastDeploy = Date.now(); deploying = writeIndex().then(writeSurvey).then(writeTags).then(deploy).finally(() => { deploying = null; }); };
 
 // Architect state (used by the index writer).
 const state = new Map(idx.arch.map(a => { const o = old.get(a.k) || {}; return [a.k, { b: o.b || 0, v: o.v || 1, dn: o.dn, dh: o.dh || null, w: o.w || null }]; }));
@@ -169,13 +198,43 @@ for (const g of all) {
   await fs.writeFile(`${OUT}/a/${g.k}.json`, JSON.stringify(doc));
 }
 const entries = all.map(g => ({ k: g.k, n: g.title, y: "", d: g.blurb, b: g.b || Date.now(), dn: g.walls.reduce((t, w) => t + w.sheets.length, 0),
-  w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; return { g: w.g, n: w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
+  w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; return { g: w.g, n: w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, t: tagsFor(g.k, w.g, c.src), c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
+surveyEntries = entries;
 entries.sort((a, b) => b.w.length - a.w.length);
 const PAGE = 12; let pages = 0;
 for (let i = 0; i < entries.length; i += PAGE) await fs.writeFile(`${S_DIR}/${pages++}.json`, JSON.stringify({ arch: entries.slice(i, i + PAGE), hero: {} }));
 meta.pages = pages; meta.groups = all.map(g => g.k); meta.walls = all.reduce((t, g) => t + g.walls.length, 0);
 await fs.writeFile(`${S_DIR}/meta.json`, JSON.stringify(meta));
 return log(`Survey: ${sw} new walls this run; ${meta.walls} survey walls in ${all.length} collections.`);
+}
+
+// 4. Image tags: look at the images themselves (CLIP), covers of every wall first, then up to 4 sheets a wall.
+if (TAG_MS > 0) {
+  const tEnd = Math.min(Date.now() + TAG_MS, t0 + MAX_MS - 20 * 60e3);
+  const covers = [], rest = [];
+  const addWallSrc = (k, g, sheets) => { const l = sheets.filter(x => x && x.src).slice(0, 4).map(x => x.src); if (!l.length) return;
+    wallSrc.set(k + "|" + g, l); covers.push(l[0]); rest.push(...l.slice(1)); };
+  for (const grp of groups.values()) for (const w of grp.walls) addWallSrc(grp.k, w.g, w.sheets.filter(x => /^(Drawing|Model|Photo)/.test(x.s)));
+  for (const f of await fs.readdir(OUT + "/a")) if (!f.startsWith("s-")) { try { const d = JSON.parse(await fs.readFile(OUT + "/a/" + f, "utf8")); const k = f.replace(/\.json$/, ""), by = new Map();
+    for (const x of d.sheets || []) { if (!by.has(x.g)) by.set(x.g, []); by.get(x.g).push(x); }
+    for (const [g, l] of by) addWallSrc(k, g, l.filter(x => /^(Drawing|Model)/.test(x.s)).concat(l.filter(x => !/^(Drawing|Model)/.test(x.s)))); } catch (e) {} }
+  const queue = [...new Set(covers.concat(rest))].filter(s => !TAGS.has(s));
+  log(`Tagging: ${queue.length} images waiting (${TAGS.size} already tagged).`);
+  try {
+    const T = await import("@huggingface/transformers"), { makeTagger } = await import("./tagger.mjs");
+    const tagger = await makeTagger(T); let n = 0, bad = 0;
+    await Promise.all([0, 1, 2].map(async () => {
+      while (queue.length && Date.now() < tEnd) {
+        const src = queue.shift();
+        try { const r = await fetch(src, { headers: { "User-Agent": UA } }); if (!r.ok) throw new Error(r.status);
+          const im = await T.RawImage.fromBlob(await r.blob()); TAGS.set(src, (await tagger.tag(im)).join(",")); n++;
+          if (n % 500 === 0) { log(`${n} images tagged…`); maybeDeploy(); }
+        } catch (e) { if (++bad % 200 === 0) log(`${bad} images could not be tagged (last: ${e.message})`); }
+      }
+    }));
+    log(`Tagged ${n} images this run; ${TAGS.size} in all.`);
+  } catch (e) { log("Tagging skipped: " + e.message); }
+  await writeSurvey();
 }
 
 // 5. Architect walls, for the rest of the run: never built first, then the oldest.
@@ -202,3 +261,4 @@ const total = arch.filter(a => a.b).length;
 log(`Built ${built} architects (${drawings} drawings). ${total} of ${arch.length} architects now have walls.`);
 
 await writeSurvey();
+await writeTags();

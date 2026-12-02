@@ -466,10 +466,23 @@ const blurb=d=>d?d.charAt(0).toUpperCase()+d.slice(1)+".":"";
 function apply(o){for(const a of o.arch){const k=a.k||E.slug(a.n);PW.k2q[k]=a.q;if(a.b)PW.built.add(k);const h=o.hero[a.q];
     // Built architects list every wall with its cover; the rest start with one card from their best-known building.
     // With a prebuilt index, only built walls with at least 5 drawings or models are listed.
-    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src&&(w.n||0)>=5).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit})):(!PW.pre&&h)?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
+    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src&&(w.n||0)>=5).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,...(w.t?{k:tagText(w.t)}:{})})):(!PW.pre&&h)?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
     if(!sheets.length)continue;PW.idx[k]={title:a.n,year:a.y,blurb:blurb(a.d),...(a.dn!=null?{dn:a.dn}:{}),sheets}}
   emit()}
 
+// Image tags (from the builder's CLIP pass): search words per tag, and one index file per tag so search can
+// reach walls in collections that haven't been loaded yet.
+const TG={words:{},tags:new Set(),got:new Set(),busy:null};
+const tagText=t=>t.map(id=>TG.words[id]||id).join(" ");
+const tagsReady=pre("data/tags/words.json").then(d=>{if(d){TG.words=d.words||{};TG.tags=new Set(d.tags||[])}});
+function merge(o){for(const a of o.arch){const k=a.k;const sheets=(a.w||[]).filter(w=>w&&w.c&&w.c.src).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,...(w.t?{k:tagText(w.t)}:{})}));
+    const cur=PW.idx[k];if(cur){const seen=new Set(cur.sheets.map(x=>x.g));for(const x of sheets)if(!seen.has(x.g))cur.sheets.push(x)}
+    else if(sheets.length)PW.idx[k]={title:a.n,year:a.y||"",blurb:a.d||"",...(a.dn!=null?{dn:a.dn}:{}),sheets}}
+  emit()}
+window.pwLive.find=async qts=>{await tagsReady;const want=[];
+  for(const id of TG.tags){if(TG.got.has(id))continue;const ws=(id+" "+(TG.words[id]||"")).toLowerCase().split(/\s+/);
+    if(qts.some(q=>q.length>2&&ws.some(w=>w===q||w.startsWith(q)||q.startsWith(w)&&w.length>3)))want.push(id)}
+  for(const id of want.slice(0,4)){TG.got.add(id);const d=await pre("data/tags/idx/"+id+".json");if(d&&d.arch)merge(d)}};
 // Survey collections (HABS/HAER, Commons drawing archives), listed in pages; more load as people browse.
 const SV={meta:null,next:0,busy:false};
 async function moreSurvey(){if(SV.busy)return;if(!SV.meta)SV.meta=await pre("data/survey/meta.json");if(!SV.meta||SV.next>=SV.meta.pages)return;
@@ -829,9 +842,10 @@ function vSearch(){
     const top=byDisc(projects.map(p=>({p,h:heat(p)})).sort((a,b)=>b.h-a.h).map(x=>x.p).filter(p=>(p.sheets||[]).some(s=>okSrc(s.src))));
     return `<div class="head"><div class="mono mute">[ Search ]</div><h1 class="doto">Find inspiration</h1><p class="lede">Search projects by title, architect, person, school or crit. Try a mood, a material or a drawing type.</p></div>${chips}
      <section class="sec"><div class="sec-h"><h2>Trending projects</h2></div><div class="grid">${top.slice(0,24).map(p=>projCard(p)).join("")}</div></section>`}
+  if(window.pwLive&&pwLive.find)pwLive.find(qts);
   const res=[];
   for(const p of projects){const cs=critsFor(p.owner,p.id).filter(c=>c.text).map(c=>c.text).join(" ");
-    const f=[[toks((p.sheets||[]).map(x=>x.credit?x.t:"").join(" ")),isPA(p.owner)?4:0],[toks(p.title),5],[toks(discOf(p)),3],[toks(p.kind),2],[toks(p.blurb),2],[toks(p.school),1.5],[toks(p.owner==="archive"?"":nameOf(p.owner)),2.5],[toks((p.sheets||[]).map(x=>x.t+" "+x.s).join(" ")),1.8],[toks(cs),1],[toks(p.year),1]];
+    const f=[[toks((p.sheets||[]).map(x=>x.credit?x.t:"").join(" ")),isPA(p.owner)?4:0],[toks(p.title),5],[toks(discOf(p)),3],[toks(p.kind),2],[toks(p.blurb),2],[toks(p.school),1.5],[toks(p.owner==="archive"?"":nameOf(p.owner)),2.5],[toks((p.sheets||[]).map(x=>x.t+" "+x.s).join(" ")),1.8],[toks((p.sheets||[]).map(x=>x.k||"").join(" ")),3],[toks(cs),1],[toks(p.year),1]];
     const r=scoreDoc(f,qts);if(r.score>=.9){const st=stats(p.owner,p.id);res.push({p,score:r.score+st.likes*.05+st.avg*.04,hits:r.hits})}}
   res.sort((a,b)=>b.score-a.score);
   const shown=byDisc(res.map(r=>r.p));const hitsOf=new Map(res.map(r=>[r.p,r.hits]));

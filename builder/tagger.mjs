@@ -61,7 +61,7 @@ export const VOCAB = [
 // Search words per tag id, for the site.
 export const WORDS = Object.fromEntries(VOCAB.filter(v => v.w).map(v => [v.id, v.w]));
 // Thresholds per group (probability after softmax within the group, logit scale 100).
-const RULE = { type: { min: 0.35, max: 1 }, style: { min: 0.45, max: 1 }, material: { min: 0.5, max: 1 }, element: { min: 0.3, max: 2 } };
+const RULE = { type: { min: 0.35, max: 1 }, style: { min: 0.45, max: 1 }, material: { min: 0.5, max: 1 }, element: { min: 0.38, max: 2 } };
 
 export async function makeTagger(T, model = "Xenova/clip-vit-base-patch32") {
   const opt = { dtype: "q8" };

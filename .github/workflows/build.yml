@@ -29,6 +29,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Install the image tagger
+        run: npm install --no-audit --no-fund
       - name: Build architect walls
         run: node builder/build.mjs
         env:
