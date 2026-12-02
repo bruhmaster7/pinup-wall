@@ -117,6 +117,22 @@ const usedSrc = new Set();
 for (const f of await fs.readdir(OUT + "/a")) if (!f.startsWith("s-")) { try { const d = JSON.parse(await fs.readFile(OUT + "/a/" + f, "utf8")); for (const x of d.sheets || []) if (x.credit && x.credit.source) usedSrc.add(x.credit.source); } catch (e) {} }
 const groupFor = (base, title, blurb) => { let i = 1; while (true) { const k = `s-${base}-${i}`; const g = groups.get(k); if (!g) { const ng = { k, title: i > 1 ? `${title} (${i})` : title, blurb, year: "", walls: [] }; groups.set(k, ng); return ng; } if (g.walls.length < 60) return g; i++; } };
 const addWall = (grp, w) => { const sheets = w.sheets.filter(x => !(x.credit && usedSrc.has(x.credit.source))); if (sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length < 5) return false; grp.walls.push({ g: w.g, place: w.place || "", sheets }); grp.b = Date.now(); return true; };
+// Museum drawing archives on Europeana (public domain first), one collection per architect.
+for (const a of E.EARCH) {
+  if (Date.now() - t0 > SURVEY_MS || meta.done["E " + a.k]) continue;
+  const recs = await E.euroArchive(a, log);
+  const walls = E.euroProjects(a, recs);
+  log(`${a.name}: ${recs.length} open sheets, ${walls.length} projects with 5+ sheets.`);
+  for (const w of walls) {
+    if (meta.done["E " + a.k + " " + w.g]) continue;
+    const who = w.author || "Unknown architects";
+    const grp = groupFor(a.k + "-" + E.slug(who), `${a.name} · ${who}`, `Drawings from the ${a.name}, in the public domain unless marked. Each wall is one project.`);
+    if (addWall(grp, w)) sw++;
+    meta.done["E " + a.k + " " + w.g] = 1;
+  }
+  if (recs.length > 1000) meta.done["E " + a.k] = Date.now();
+  maybeDeploy();
+}
 for (const kind of ["HABS", "HAER"]) {
   if (Date.now() - t0 > SURVEY_MS) break;
   const sets = (await E.surveySets(kind)).filter(x => !meta.done[x.code]);

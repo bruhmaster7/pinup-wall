@@ -204,5 +204,28 @@ async function folderWall(o){const out=[];
   const pd=x=>/public domain|^pd|cc0/i.test(x.credit.licence)?1:0;out.sort((a,b)=>pd(b)-pd(a));
   const g=o.label.slice(0,90);return {g,place:o.place,sheets:out.slice(0,20).map(x=>drawingSheet(x,g))}}
 
-return {slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,folderCandidates,folderWall,US}}
+
+// Museum drawing archives on Europeana, harvested whole and grouped by project (one wall per building).
+// Each archive titles its sheets "Project, Place: Sheet", so the part before ": " names the project.
+const EARCH=[{k:"tub",dp:"Museum of Architecture at Berlin Institute of Technology",name:"Architekturmuseum TU Berlin"}];
+const ENOT=/^(skizzenbuch|reiseskizz|studien|studie\b|dekorationsstudien|ornament|ohne titel|unbekannt|sammlung|mappe|album|varia)/i;
+async function euroArchive(a,log){const recs=[];let cur="*",pg=0;
+  while(cur){const j=await get("https://api.europeana.eu/record/v2/search.json?"+new URLSearchParams({wskey:"api2demo",query:"*:*",qf:`DATA_PROVIDER:"${a.dp}"`,reusability:"open",media:"true",rows:"100",cursor:cur,profile:"standard"}));
+    if(!j||!j.items)break;cur=j.nextCursor;if(++pg%100===0&&log)log(`${a.name}: ${recs.length} sheets read…`);
+    for(const d of j.items){const img=((d.edmIsShownBy||[])[0])||"",rights=((d.rights||[])[0])||"",ti=String(((d.title||[])[0])||"");
+      if(!/^https:\/\//.test(img)||!EOPEN.test(rights))continue;const i=ti.indexOf(": ");if(i<3)continue;
+      const key=ti.slice(0,i).trim(),sheet=ti.slice(i+2).trim();if(ENOT.test(key))continue;
+      const cr=(d.dcCreator||[]).concat((d.dcCreatorLangAware||{}).def||[]).find(x=>!/^https?:/.test(x))||"";
+      recs.push({key,sheet,c:cr.replace(/\s*\([^)]*\)\s*/g," ").trim(),yr:(String(((d.year||[])[0])||"").match(/\d{3,4}/)||[])[0]||"",img,rights,guid:String(d.guid||"").replace(/\?.*$/,"")})}}
+  return recs}
+function euroProjects(a,recs){const by=new Map();for(const r of recs){if(!by.has(r.key))by.set(r.key,[]);by.get(r.key).push(r)}
+  const out=[];for(const [key,l] of by){const seen=new Set(),u=l.filter(r=>!seen.has(r.img)&&seen.add(r.img));if(u.length<5)continue;
+    u.sort((x,y)=>x.sheet.localeCompare(y.sheet,"de",{numeric:true}));
+    const cnt={};for(const r of u)if(r.c)cnt[r.c]=(cnt[r.c]||0)+1;const author=Object.keys(cnt).sort((x,y)=>cnt[y]-cnt[x])[0]||"";
+    const sheets=u.slice(0,20).map(r=>{const photo=/\bfoto|photograph/i.test(r.sheet),mdl=/modell|model/i.test(r.sheet);
+      return {src:r.img,full:r.img,t:key,g:key,s:((photo?"Photo":mdl?"Model":"Drawing")+(r.yr?" · "+r.yr:"")+" · "+r.sheet).slice(0,120),w:4,h:3,
+        credit:{author:(r.c||a.name).slice(0,120),licence:/zero|mark/i.test(r.rights)?"Public domain":/by-sa/i.test(r.rights)?"CC BY-SA":"CC BY",url:r.rights,source:r.guid}}});
+    out.push({g:key,place:(key.split(",").slice(1).join(",").trim()),author,sheets})}
+  return out}
+return {slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,folderCandidates,folderWall,EARCH,euroArchive,euroProjects,US}}
 if(typeof module!=="undefined"&&module.exports)module.exports=PWEngine;
