@@ -62,15 +62,49 @@ export const VOCAB = [
 export const WORDS = Object.fromEntries(VOCAB.filter(v => v.w).map(v => [v.id, v.w]));
 // Thresholds per group (probability after softmax within the group, logit scale 100).
 const RULE = { type: { min: 0.35, max: 1 }, style: { min: 0.45, max: 1 }, material: { min: 0.5, max: 1 }, element: { min: 0.38, max: 2 } };
+// Line drawings: no material can be seen, and style is easy to misread, so it needs a clearer signal.
+const LINE = new Set(["plan", "section", "elevation", "siteplan", "detail", "sketch", "axonometric"]);
+// Tag version: bump to re-tag everything (also changes the fingerprints, which depend on the model).
+export const TAGV = "2";
+export const MODEL = "Xenova/clip-vit-base-patch16";
 
-export async function makeTagger(T, model = "Xenova/clip-vit-base-patch32") {
+// What the archive's own caption says (sheet label and project name, in several languages). A caption that
+// names the drawing type is more reliable than the picture, so it wins; style, material and element words are added.
+const HINT = {
+  type: [["siteplan", /(site ?plan|lageplan|situationsplan|stadtplan|bebauungsplan|masterplan|plan de situation|situatieplan|situationsritning)/i],
+    ["section", /(\bsections?\b|cross[- ]section|querschnitt|längsschnitt|\bschnitt|doorsnede|sektion|\bcoupe\b|sezione|\bcorte\b)/i],
+    ["elevation", /(elevation|aufri(ss|ß)|ansicht|fassade|\bgevel|fasad|façade|facade|prospetto|alzado|élévation)/i],
+    ["axonometric", /(axonometr|isometr)/i],
+    ["perspective", /(perspekti|perspective|vogelschau|bird'?s[- ]eye)/i],
+    ["detail", /(\bdetails?\b|detalj|einzelheit)/i],
+    ["plan", /(floor ?plans?|ground ?plans?|grundri(ss|ß)|plattegrond|planritning|\bpianta|\bplanta\b|\bplans?\b|våning|geschoss)/i],
+    ["sketch", /(skizze|sketch|\bskiss)/i],
+    ["model", /(^model\b|\bmodell\b|maquette|architectural model)/i]],
+  style: [["gothic", /(gothic|gotisch|gotik|neugot|neo-?gothic)/i], ["romanesque", /(romanesque|romanisch|romansk)/i],
+    ["baroque", /(baroque|barock|barocco)/i], ["renaissance", /(renaissance|rinascimento)/i], ["artnouveau", /(art nouveau|jugendstil)/i],
+    ["artdeco", /art d[ée]co/i], ["neoclassical", /(neoclassic|klassizis|greek revival|nyklassic)/i], ["greek", /(\bgreek\b|griechisch|\bdoric\b|\bdorisch|\bionic\b|parthenon)/i],
+    ["roman", /(\broman\b|römisch|ancient rome|forum romanum)/i], ["byzantine", /(byzantin)/i], ["islamic", /(islamic|mosque|moschee|moské|moorish|maurisch)/i],
+    ["brutalist", /brutalis/i], ["victorian", /victorian/i], ["modernist", /(bauhaus|international style|modernis)/i]],
+  material: [["wood", /(\bholz|\bwood|timber|\bträ\b|fachwerk|half-timber)/i], ["brick", /(\bbrick|backstein|ziegel|\btegel)/i],
+    ["concrete", /(concrete|\bbeton)/i], ["steel", /(\bsteel|\biron\b|\beisen|\bstahl|\bstål)/i], ["glass", /(\bglass|\bglas\b|glashaus|glasshouse)/i]],
+  element: [["stair", /(\bstair|treppe|trappa|escalier|scala\b)/i], ["dome", /(\bdome|kuppel|cupola|coupole|\bkupol)/i], ["tower", /(\btower|\bturm|\btürme|\btorn\b|campanile|spire)/i],
+    ["bridge", /(\bbridge|brücke|\bbro\b|\bbrug\b|\bpont\b|viaduct|viadukt)/i], ["garden", /(\bgarden|\bgarten|\bpark\b|\bträdgård)/i],
+    ["column", /(colonnade|\bcolumns?\b|säulen?)/i], ["vault", /(\bvault|gewölbe|\bvalv)/i], ["roof", /(\broof|dachstuhl|\bdach\b|takstol)/i], ["courtyard", /(courtyard|cloister|kreuzgang|innenhof)/i]],
+};
+export function textTags(text) { const t = String(text || ""), out = {}; if (!t) return out;
+  const ty = HINT.type.find(([, re]) => re.test(t)); if (ty) out.type = ty[0];
+  if (/^photo\b|^foto\b/i.test(t)) out.photo = true;
+  for (const g of ["style", "material", "element"]) out[g] = HINT[g].filter(([, re]) => re.test(t)).map(([id]) => id);
+  return out; }
+
+export async function makeTagger(T, model = MODEL) {
   const opt = { dtype: "q8" };
   const [tok, proc, tm, vm] = await Promise.all([
     T.AutoTokenizer.from_pretrained(model), T.AutoProcessor.from_pretrained(model),
     T.CLIPTextModelWithProjection.from_pretrained(model, opt), T.CLIPVisionModelWithProjection.from_pretrained(model, opt)]);
   const norm = a => { let s = 0; for (const x of a) s += x * x; s = Math.sqrt(s) || 1; return a.map(x => x / s); };
-  // One averaged, normalised text embedding per tag.
-  const prompts = VOCAB.flatMap((v, i) => v.p.map(p => [i, p]));
+  // One averaged, normalised text embedding per tag. Each prompt also goes in as an archive scan, since most images are scans.
+  const prompts = VOCAB.flatMap((v, i) => v.p.flatMap(p => [[i, p], [i, "a scan of " + p.replace(/^(a|an) /, "")]]));
   const { text_embeds } = await tm(tok(prompts.map(x => x[1]), { padding: true, truncation: true }));
   const D = text_embeds.dims[1], te = VOCAB.map(() => new Float32Array(D));
   prompts.forEach(([i], r) => { const e = norm(Array.from(text_embeds.data.slice(r * D, r * D + D))); for (let d = 0; d < D; d++) te[i][d] += e[d]; });
@@ -82,23 +116,33 @@ export async function makeTagger(T, model = "Xenova/clip-vit-base-patch32") {
   let PROJ = null;
   const sigOf = v => { if (!PROJ) PROJ = Array.from({ length: 64 }, () => Array.from({ length: v.length }, rnd));
     let h = ""; for (let b = 0; b < 64; b += 4) { let n = 0; for (let k = 0; k < 4; k++) { const r = PROJ[b + k]; let s = 0; for (let d = 0; d < v.length; d++) s += r[d] * v[d]; n = n * 2 + (s > 0 ? 1 : 0); } h += n.toString(16); } return h; };
-  // Tags and fingerprint for one image (a RawImage or URL).
-  async function analyze(img) { const r = await tag(img, false, true); return r; }
-  // Tags for one image (a RawImage or URL). Returns tag ids, best first within each group.
-  async function tag(img, debug, withSig) {
+  // Tags and fingerprint for one image (a RawImage or URL). hint: the archive's caption for it.
+  async function analyze(img, hint) { return tag(img, false, true, hint); }
+  // Tags for one image. Returns tag ids: type first, then style, material, elements.
+  async function tag(img, debug, withSig, hint) {
     const im = typeof img === "string" ? await T.RawImage.read(img) : img;
     const { image_embeds } = await vm(await proc(im));
     const v = norm(Array.from(image_embeds.data));
-    const out = [], dbg = {};
+    const h = textTags(hint), P = {}, dbg = {};
     for (const { g, idx } of groups) {
-      const l = idx.map(i => 100 * lab[i].reduce((s, x, d) => s + x * v[d], 0)), m = Math.max(...l);
+      let ids = idx;
+      // A caption saying "photo" means it is a photograph: choose between exterior, interior and model only.
+      if (g === "type" && h.photo && !h.type) ids = idx.filter(i => ["exterior", "interior", "model"].includes(VOCAB[i].id));
+      const l = ids.map(i => 100 * lab[i].reduce((s, x, d) => s + x * v[d], 0)), m = Math.max(...l);
       const e = l.map(x => Math.exp(x - m)), z = e.reduce((a, b) => a + b, 0);
-      if (debug) dbg[g] = idx.map((i, j) => [VOCAB[i].id, +(e[j] / z).toFixed(2)]).sort((a, b) => b[1] - a[1]).slice(0, 3);
-      idx.map((i, j) => [VOCAB[i].id, e[j] / z]).filter(([id, p]) => id !== "none" && p >= RULE[g].min)
-        .sort((a, b) => b[1] - a[1]).slice(0, RULE[g].max).forEach(([id]) => out.push(id));
+      P[g] = ids.map((i, j) => [VOCAB[i].id, e[j] / z]).sort((a, b) => b[1] - a[1]);
+      if (debug) dbg[g] = P[g].slice(0, 3).map(([id, p]) => [id, +p.toFixed(2)]);
     }
-    if (withSig) return { tags: out, sig: sigOf(v) };
-    return debug ? { out, dbg } : out;
+    const pick = (g, min, max) => P[g].filter(([id, p]) => id !== "none" && p >= min).slice(0, max).map(([id]) => id);
+    const type = h.type || pick("type", RULE.type.min, 1)[0] || "";
+    const line = LINE.has(type);
+    const out = new Set(type ? [type] : []);
+    for (const id of [...(h.style || []), ...pick("style", line ? 0.6 : RULE.style.min, 1)].slice(0, 1)) out.add(id);
+    for (const id of [...(h.material || []), ...(line ? [] : pick("material", RULE.material.min, 1))].slice(0, 2)) out.add(id);
+    for (const id of [...(h.element || []), ...pick("element", RULE.element.min, RULE.element.max)].slice(0, 3)) out.add(id);
+    const tags = [...out];
+    if (withSig) return { tags, sig: sigOf(v) };
+    return debug ? { out: tags, dbg } : tags;
   }
   return { tag, analyze };
 }
