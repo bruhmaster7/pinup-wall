@@ -159,7 +159,7 @@ for (const a of E.EARCH) {
     if (addWall(grp, w)) sw++;
     meta.done["E " + a.k + " " + w.g] = 1;
   }
-  if (recs.length > 1000) meta.done["E " + a.k] = Date.now();
+  if (recs.length > 0) meta.done["E " + a.k] = Date.now();
   maybeDeploy();
 }
 for (const kind of ["HABS", "HAER"]) {
