@@ -12,6 +12,8 @@ const PWEngine = require("./engine.js");
 const SITE = process.env.SITE_URL || "https://pinup-wall.pages.dev";
 const OUT = "site/data";
 const BATCH = +process.env.BATCH || 150;
+// Bump when the wall rules change: walls built under older rules are rebuilt first.
+const RULES = 2;
 const MAX_MS = (+process.env.MAX_MIN || 300) * 60e3;
 const UA = "pinup-wall-builder/1.0 (https://pinup-wall.pages.dev; architecture pin-up site)";
 const t0 = Date.now();
@@ -44,7 +46,7 @@ const pull = async p => { try { const r = await fetch(SITE + "/" + p + "?b=" + t
 await fs.mkdir(OUT + "/a", { recursive: true });
 // One entry per wall (building) with its cover, so the site can list every precedent wall up front.
 const wallsOf = doc => { const by = new Map(); for (const x of doc.sheets || []) { if (!by.has(x.g)) by.set(x.g, []); by.get(x.g).push(x); }
-  return [...by].map(([g, l]) => { const d = l.filter(x => /^Drawing/.test(x.s)), c = d[0] || l[0]; return { g, n: d.length, c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }); };
+  return [...by].map(([g, l]) => { const d = l.filter(x => /^(Drawing|Model)/.test(x.s)), c = d[0] || l[0]; return { g, n: d.length, c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }); };
 
 // 1. Index
 log("Building the architect index…");
@@ -71,8 +73,9 @@ await Promise.all([...Array(12)].map(async () => {
 log(`Carried over ${nc} published architects.`);
 
 // 3. Build the next batch
-const state = new Map(idx.arch.map(a => { const o = old.get(a.k) || {}; return [a.k, { b: o.b || 0, dn: o.dn, dh: o.dh || null, w: o.w || null }]; }));
-const order = idx.arch.slice().sort((x, y) => (state.get(x.k).b || 0) - (state.get(y.k).b || 0)).slice(0, BATCH);
+const state = new Map(idx.arch.map(a => { const o = old.get(a.k) || {}; return [a.k, { b: o.b || 0, v: o.v || 1, dn: o.dn, dh: o.dh || null, w: o.w || null }]; }));
+const due = k => { const st = state.get(k); return st.v === RULES ? (st.b || 0) : 0; };
+const order = idx.arch.slice().sort((x, y) => due(x.k) - due(y.k)).slice(0, BATCH);
 let built = 0, drawings = 0;
 await Promise.all([0, 1, 2].map(async () => {
   while (order.length && Date.now() - t0 < MAX_MS) {
@@ -80,8 +83,8 @@ await Promise.all([0, 1, 2].map(async () => {
     try {
       const doc = await E.buildArchitect(a.q, a.n, { title: a.n, year: a.y, blurb: a.d ? a.d.charAt(0).toUpperCase() + a.d.slice(1) + "." : "" });
       await fs.writeFile(`${OUT}/a/${a.k}.json`, JSON.stringify(doc));
-      const first = doc.sheets.find(s => /^Drawing/.test(s.s));
-      state.set(a.k, { b: Date.now(), dn: doc.dn, dh: first || null, w: wallsOf(doc) });
+      const first = doc.sheets.find(s => /^(Drawing|Model)/.test(s.s));
+      state.set(a.k, { b: Date.now(), v: RULES, dn: doc.dn, dh: first || null, w: wallsOf(doc) });
       built++; drawings += doc.dn;
       log(`${a.n}: ${doc.dn} drawings on ${new Set(doc.sheets.map(s => s.g)).size} walls`);
     } catch (e) { log(`${a.n}: failed (${e.message})`); }
@@ -95,7 +98,7 @@ for (const a of idx.arch) {
   if (s.dh) hero[a.q] = { b: s.dh.g, g: s.dh.g, s: s.dh.s, src: s.dh.src, full: s.dh.full, w: s.dh.w, h: s.dh.h, credit: s.dh.credit };
   else if (idx.hero[a.q]) hero[a.q] = idx.hero[a.q];
 }
-const arch = idx.arch.map(a => { const s = state.get(a.k); return { ...a, ...(s.b ? { b: s.b } : {}), ...(s.dn != null ? { dn: s.dn } : {}), ...(s.dh ? { dh: s.dh } : {}), ...(s.w ? { w: s.w } : {}) }; });
+const arch = idx.arch.map(a => { const s = state.get(a.k); return { ...a, ...(s.b ? { b: s.b, v: s.v } : {}), ...(s.dn != null ? { dn: s.dn } : {}), ...(s.dh ? { dh: s.dh } : {}), ...(s.w ? { w: s.w } : {}) }; });
 await fs.writeFile(`${OUT}/index.json`, JSON.stringify({ built: Date.now(), arch, hero }));
 const total = arch.filter(a => a.b).length;
 log(`Built ${built} architects (${drawings} drawings). ${total} of ${arch.length} architects now have walls.`);

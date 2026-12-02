@@ -253,8 +253,10 @@ const PHOTOISH=/\b(views?|photograph|photos?|exposure|looking|panorama|interior|
 const OBJ=/\b(vases?|vessels?|mirrors?|alabastr|relief|amphora|coins?|statue|sculpture|bust|kylix|krater|lekythos|hydria|oinochoe|figurine|papyrus|tablet|sarcophag|portrait|painting by|textile|jewel|stamps?|postage|banknote|logo|icon|flag|coat of arms|map of|maps of|locator|diagram of the|train|locomotive|bus|tram|car\b)/i;
 const JUNKB=/\b(university|college|institution|organi[sz]ation|company|firm|corporation|book|treatise|journal|film|exhibition|competition|style|movement|plan for|city|town|village|municipality|commune|district|neighbou?rhood|county|province|region)\b/i,ISB=/\b(building|house|hall|church|chapel|cathedral|basilica|museum|library|tower|bridge|palace|villa|mosque|pavilion|campus|station|theatre|theater|stadium|school building|residence|monument)\b/i;
 const IP={prop:"imageinfo|categories",cllimit:"max",clshow:"!hidden",iiprop:"url|size|mime|extmetadata",iiurlwidth:"1920",iiextmetadatafilter:"LicenseShortName|Artist|LicenseUrl|DateTimeOriginal|ObjectName"};
-const DTERMS=["plan","section","elevation","drawing","grundriss","axonometric","sheet"];
-const MORE=["floor plan","cross section","facade","measured drawing","HABS","blueprint","architectural drawing","plano","pianta","coupe","schnitt","aufriss","isometric"];
+const DTERMS=["plan","section","elevation","drawing","grundriss","axonometric","sheet","model","maquette"];
+const MODEL=/\b(architectural model|scale model|models? of|maquettes?|modell|maqueta|plastico|massing model|study model|wooden model|presentation model)\b/i;
+const DOCS=/(\bplans?\b|section|elevation|grundriss|pianta|planta|drawing|axonometr|isometr|blueprint|measured|schnitt|aufriss|coupe|alzado|prospetto|sezione|doorsnede|plattegrond|aanzicht|ontwerp|entwurf|design for|sheet \d+ of)/i;
+const MORE=["floor plan","cross section","facade","measured drawing","HABS","blueprint","architectural drawing","architectural model","maquette","Modell","plano","pianta","coupe","schnitt","aufriss","isometric","entwurf","grundriss"];
 
 // One Commons file as a sheet. "full" is Wikimedia's 1920 px rendition (or the original when smaller);
 // the wall uses the 960 px one. Both are standard sizes that Wikimedia serves for any file.
@@ -264,15 +266,17 @@ const sheetOf=(p,o)=>{const ii=(p.imageinfo||[])[0];if(!ii||!ii.thumburl)return 
   const cats=(p.categories||[]).map(c=>c.title).join(" | ");
   let d=!!o.draw||DRAW.test(p.title)||DRAW.test(name)||DRAW.test(cats)||/\(sheet \d+ of \d+\)|measured drawing/i.test(p.title+cats)||ii.mime==="image/svg+xml";
   if(PHOTOISH.test(p.title+" "+name)&&!STRONG.test(p.title+" "+name))d=false;if(/\b(VIEW|LOOKING|DETAIL OF|PHOTOGRAPH|OBLIQUE)\b/.test(p.title))d=false;
+  const mdl=!!o.model||MODEL.test(p.title+" "+name)||/\b(architectural models|models of)\b/i.test(cats);
   const art=/\b(paintings?|prints?|engravings?|etchings?|watercolou?rs?|illustrations?|works by|portraits?|books?|manuscripts?|collections? of|in the collection|artworks?|poets?|painters?)\b/i.test(p.title+" "+cats);
   const yr=(txt((m.DateTimeOriginal||{}).value).match(/\b(1[2-9]\d\d|20[0-2]\d)\b/)||[])[0]||"";
-  return {title:p.title,name:name.slice(0,70),d,art,mime:ii.mime,big:Math.max(ii.width,ii.height),src,full,w:ii.thumbwidth||ii.width,h:ii.thumbheight||ii.height,yr,cats,
+  return {title:p.title,name:name.slice(0,70),d,mdl,art,mime:ii.mime,big:Math.max(ii.width,ii.height),src,full,w:ii.thumbwidth||ii.width,h:ii.thumbheight||ii.height,yr,cats,
     credit:{author:(txt((m.Artist||{}).value)||"Unknown").slice(0,120),licence:lic.slice(0,40),url:/^https:\/\//.test(txt((m.LicenseUrl||{}).value))?txt(m.LicenseUrl.value):"",source:ii.descriptionurl||""}}};
 const files=async(gen,o)=>{const r=await api({action:"query",...gen,...IP});const out=[];
   for(const p of (r.query&&r.query.pages)||[]){if(OBJ.test(p.title))continue;const s=sheetOf(p,o);if(!s||!/^image\/(jpeg|png|svg\+xml|tiff|webp)$/.test(s.mime)||s.big<(o.photo?1200:600))continue;
     if(o.need){const hay=(p.title+" "+s.cats).toLowerCase().replace(/_/g," ");if(!o.need.some(n=>hay.includes(n)))continue}s.score=o.score||0;out.push(s)}return out};
-const isDraw=x=>x.d&&(STRONG.test(x.title+" "+x.name)||/axonometr|isometr|blueprint|measured|schnitt|aufriss|coupe|alzado|prospetto|sezione/i.test(x.title+" "+x.name+" "+x.cats));
-const drawingSheet=(x,g)=>({src:x.src,full:x.full,t:g,g,s:("Drawing"+(x.yr?" · "+x.yr:"")+" · "+x.name).slice(0,120),w:x.w,h:x.h,credit:x.credit});
+const isDraw=x=>x.mdl||(x.d&&(STRONG.test(x.title+" "+x.name)||/axonometr|isometr|blueprint|measured|schnitt|aufriss|coupe|alzado|prospetto|sezione/i.test(x.title+" "+x.name+" "+x.cats)));
+const drawingSheet=(x,g)=>({src:x.src,full:x.full,t:g,g,s:((x.mdl?"Model":"Drawing")+(x.yr?" · "+x.yr:"")+" · "+x.name).slice(0,120),w:x.w,h:x.h,credit:x.credit});
+const isStudy=x=>/^(Drawing|Model)/.test(String(x.s||""));
 
 // Drawings found by an architect's name anywhere on Commons.
 async function archDrawings(name){const raw=await api({action:"query",generator:"search",gsrnamespace:"6",gsrsearch:`"${name}" (plan OR section OR elevation OR axonometric OR drawing OR grundriss OR schnitt OR coupe OR measured)`,gsrlimit:"50",...IP});
@@ -286,6 +290,22 @@ async function aicDrawings(name){const sur=fold(name).split(/\s+/).pop();
     return {title:"AIC "+d.id,name:String(d.title||"Drawing").slice(0,70),yr:String(d.date_display||"").slice(0,12),src:`https://www.artic.edu/iiif/2/${d.image_id}/full/843,/0/default.jpg`,full:`https://www.artic.edu/iiif/2/${d.image_id}/full/1686,/0/default.jpg`,w:tw,h:th,
       credit:{author:String(d.artist_title||"Unknown").slice(0,120),licence:"Public domain",url:"https://creativecommons.org/publicdomain/zero/1.0/",source:"https://www.artic.edu/artworks/"+d.id}}})}
 
+// Europeana: Europe's libraries, archives and museums, openly reusable items only (drawings, plans, models).
+const EOPEN=/creativecommons\.org\/(publicdomain\/(zero|mark)|licenses\/by(-sa)?\/)/i;
+async function euroDrawings(query,words,rows){const j=await get("https://api.europeana.eu/record/v2/search.json?"+new URLSearchParams({wskey:"api2demo",query:query+" AND (plan OR section OR elevation OR drawing OR model OR grundriss OR plattegrond OR doorsnede OR entwurf OR maquette OR pianta)",reusability:"open",media:"true",qf:"TYPE:IMAGE",rows:String(rows||40),profile:"rich"}));
+  const out=[],seen=new Set();for(const d of (j&&j.items)||[]){const img=((d.edmIsShownBy||[])[0])||"",rights=((d.rights||[])[0])||"",title=String(((d.title||[])[0])||"").slice(0,90);
+    if(!/^https:\/\//.test(img)||!EOPEN.test(rights)||!title||seen.has(img))continue;seen.add(img);const txt2=fold(title+" "+((d.dcDescription||[])[0]||""));
+    if(words&&words.length&&!words.some(w=>txt2.includes(w)))continue;const mdl=MODEL.test(title),dr=DOCS.test(title);if(!mdl&&!dr)continue;
+    const yr=(String(((d.year||[])[0])||"").match(/\d{3,4}/)||[])[0]||"";
+    out.push({title:"EU "+img,name:title.slice(0,70),yr,mdl,src:img,full:img,w:4,h:3,
+      credit:{author:String(((d.dcCreator||[])[0])||((d.dataProvider||[])[0])||"Unknown").slice(0,120),licence:/zero|mark/i.test(rights)?"Public domain":/by-sa/i.test(rights)?"CC BY-SA":"CC BY",url:rights,source:String(d.guid||"").replace(/\?.*$/,"")}})}
+  return out}
+// Cleveland Museum of Art: CC0 drawings by the architect.
+async function clevelandDrawings(name){const sur=fold(name).split(/\s+/).pop();
+  const j=await get("https://openaccess-api.clevelandart.org/api/artworks/?"+new URLSearchParams({q:name,cc0:"1",has_image:"1",limit:"60"}));
+  return ((j&&j.data)||[]).filter(d=>d.images&&d.images.web&&d.images.web.url&&((d.creators||[]).some(c=>fold(c.description).includes(sur)))&&(DOCS.test(d.title)||MODEL.test(d.title)||/architect/i.test(d.type||""))).map(d=>{const im=d.images,w=im.web.width||4,h=im.web.height||3;
+    return {title:"CMA "+d.id,name:String(d.title).slice(0,70),yr:String(d.creation_date||"").slice(0,12),mdl:MODEL.test(d.title),src:im.web.url,full:(im.print&&im.print.url)||im.web.url,w,h,
+      credit:{author:String(((d.creators||[])[0]||{}).description||"Unknown").slice(0,120),licence:"Public domain",url:"https://creativecommons.org/publicdomain/zero/1.0/",source:d.url||""}}})}
 // 1. The index: Wikidata's architects with at least three buildings, most documented first, each with the
 // photograph of their best-known building as a starting card.
 async function buildIndex(onPartial){
@@ -307,25 +327,27 @@ async function buildIndex(onPartial){
 // 2. One building: up to 8 drawings from (in order of trust) Wikidata's plan and section images, the building's
 // drawing folders on Commons, drawing-like files in its main folder, and name searches; a wider second search
 // when it has fewer than 7; and one photograph for context.
-async function building(B,used){const cat=B.cat?"Category:"+B.cat:"",need=[B.label.toLowerCase(),...(B.cat?[B.cat.toLowerCase()]:[])],nd=8,drawings=[];
+async function building(B,used){const cat=B.cat?"Category:"+B.cat:"",need=[B.label.toLowerCase(),...(B.cat?[B.cat.toLowerCase()]:[])],nd=20,drawings=[];
   const STOP=/^(the|and|for|of|del|della|di|de|la|le|les|der|die|das|von|van|church|chapel|basilica|museum|house|palace|palazzo|villa|building|centre|center|hall|gallery|art|arts|national|saint|santa|san|st|new|old|university|library|tower)$/i;
   const words=[...new Set(fold(B.label+" "+(B.cat||"")).split(/[^a-z0-9]+/).filter(w=>w.length>3&&!STOP.test(w)))];
   const named=x=>{const h=fold(x.title+" "+x.name).replace(/_/g," ");return !words.length||words.some(w=>h.includes(w))};
   const cand=[];let top=[];
   const wdT=[B.plan,B.sec].filter(Boolean).map(f=>"File:"+f);if(wdT.length)cand.push(...(await files({titles:wdT.join("|")},{draw:true,score:10})));
   if(cat){const sr=await api({action:"query",list:"categorymembers",cmtitle:cat,cmtype:"subcat",cmlimit:"200"});
-    const subs=((sr.query&&sr.query.categorymembers)||[]).map(x=>x.title).filter(t=>(DRAW.test(t)||/HABS|measured|axonometr|isometr/i.test(t))&&!/photograph|collection|\b(drawings|prints|paintings|works|watercolou?rs|sketches)\s+(in|from|at|by|of the collection)\b/i.test(t)).slice(0,8);
-    for(const sc of subs)cand.push(...await files({generator:"categorymembers",gcmtitle:sc,gcmtype:"file",gcmlimit:"50"},{draw:true,score:7}));
+    const subs=((sr.query&&sr.query.categorymembers)||[]).map(x=>x.title).filter(t=>(DRAW.test(t)||MODEL.test(t)||/HABS|measured|axonometr|isometr|\bmodels?\b/i.test(t))&&!/photograph|collection|\b(drawings|prints|paintings|works|watercolou?rs|sketches)\s+(in|from|at|by|of the collection)\b/i.test(t)).slice(0,10);
+    for(const sc of subs)cand.push(...await files({generator:"categorymembers",gcmtitle:sc,gcmtype:"file",gcmlimit:"80"},{draw:!/\bmodels?\b|maquette|modell/i.test(sc),model:/\bmodels?\b|maquette|modell/i.test(sc),score:7}));
     top=await files({generator:"categorymembers",gcmtitle:cat,gcmtype:"file",gcmlimit:"150"},{score:5});
     cand.push(...top.filter(x=>isDraw(x)&&named(x)))}
   for(const k of DTERMS){if(cand.length>=nd*2)break;cand.push(...(await files({generator:"search",gsrnamespace:"6",gsrsearch:`"${B.label}" ${k}`,gsrlimit:"20"},{score:3,need})).filter(x=>isDraw(x)&&named(x)))}
   const uniq=()=>new Set(cand.filter(x=>!used.has(x.title)&&!x.art).map(x=>x.title)).size;
-  if(uniq()<7){for(const nm of [...new Set([B.label,B.cat].filter(Boolean))])for(const k of MORE){if(uniq()>=10)break;
+  if(uniq()<14){for(const nm of [...new Set([B.label,B.cat].filter(Boolean))])for(const k of MORE){if(uniq()>=24)break;
       cand.push(...(await files({generator:"search",gsrnamespace:"6",gsrsearch:`"${nm}" ${k}`,gsrlimit:"20"},{score:2,need})).filter(x=>isDraw(x)&&named(x)))}}
   for(const x of cand.sort((a,b)=>b.score-a.score)){if(drawings.length>=nd)break;if(!used.has(x.title)&&!drawings.some(y=>y.title===x.title)&&!x.art){drawings.push(x);used.add(x.title)}}
   let photo=null;const ph=B.img?await files({titles:"File:"+B.img},{photo:true,score:9}):[];
   for(const x of ph.concat(top.filter(x=>!x.d&&!x.art&&x.big>=1200)))if(!used.has(x.title)){photo=x;used.add(x.title);break}
   const g=B.label.slice(0,80),meta=[B.year,B.place].filter(Boolean).join(" · ").slice(0,120);
+  // Library and museum collections: Europeana (with the building's name) for more drawings and models.
+  if(drawings.length<20){for(const x of await euroDrawings(`"${B.label}"`,words).catch(()=>[])){if(drawings.length>=20)break;if(!used.has(x.title)){drawings.push(x);used.add(x.title)}}}
   return {nd:drawings.length,sheets:[...drawings.map(x=>drawingSheet(x,g)),...(photo?[{src:photo.src,full:photo.full,t:g,g,s:meta||"Photograph",w:photo.w,h:photo.h,credit:photo.credit}]:[])]}}
 
 // 3. One architect: up to 25 buildings, the architect's loose drawings and the Art Institute's, shaped into walls.
@@ -337,23 +359,22 @@ async function buildArchitect(q,name,meta,onProgress){meta=meta||{};
   const fn=v=>v?decodeURIComponent(v.value.split("/").pop()).replace(/_/g," "):"";
   const m=new Map();for(const r of rows){const id=r.b.value,ds=r.desc?r.desc.value:"";if(ds&&JUNKB.test(ds)&&!ISB.test(ds))continue;
     if(!m.has(id))m.set(id,{label:r.bLabel.value,cat:r.cat?r.cat.value:"",img:fn(r.img),plan:fn(r.plan),sec:fn(r.sec),year:((String((r.open||r.inc||{}).value||"").match(/^[+-]?0*(\d{3,4})-/)||[])[1])||"",place:[r.placeLabel&&r.placeLabel.value,r.countryLabel&&r.countryLabel.value].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(", ")})}
-  const bs=[...m.values()].filter(b=>!/^Q\d+$/.test(b.label)&&(b.cat||b.img||b.plan||b.sec)).sort((x,y)=>((y.plan||y.sec)?1:0)-((x.plan||x.sec)?1:0)).slice(0,25),used=new Set(),got=[];
+  const bs=[...m.values()].filter(b=>!/^Q\d+$/.test(b.label)&&(b.cat||b.img||b.plan||b.sec)).sort((x,y)=>((y.plan||y.sec)?1:0)-((x.plan||x.sec)?1:0)).slice(0,30),used=new Set(),got=[];
   const loose=archDrawings(name).catch(()=>[]);
   const queue=bs.slice();let withD=0;
-  await Promise.all([0,1,2,3].map(async()=>{while(queue.length&&withD<14){const B=queue.shift();try{const r=await building(B,used);if(r.nd)withD++;got.push(r);doc.sheets.push(...r.sheets.filter(x=>/^Drawing/.test(x.s)||r.nd));doc.dn+=r.nd;if(onProgress)onProgress(doc)}catch(e){}}}));
-  const aic=await aicDrawings(name).catch(()=>[]);
+  await Promise.all([0,1,2,3].map(async()=>{while(queue.length&&withD<16){const B=queue.shift();try{const r=await building(B,used);if(r.nd>=5)withD++;got.push(r);doc.sheets.push(...r.sheets);doc.dn+=r.nd;if(onProgress)onProgress(doc)}catch(e){}}}));
+  const aic=(await aicDrawings(name).catch(()=>[])).concat(await clevelandDrawings(name).catch(()=>[]),await euroDrawings(`"${name}"`,null,100).catch(()=>[]));
   const ld=(await loose).concat(aic),lab=bs.map(B=>({B,w:fold(B.label).split(/[^a-z0-9]+/).filter(w=>w.length>4)}));
-  let extra=0;for(const x of ld){if(used.has(x.title)||extra>=36)continue;used.add(x.title);const h=fold(x.title+" "+x.name);
+  let extra=0;for(const x of ld){if(used.has(x.title)||extra>=80)continue;used.add(x.title);const h=fold(x.title+" "+x.name);
     const hit=lab.find(o=>o.w.length&&o.w.some(w=>h.includes(w)));const g=hit?hit.B.label.slice(0,80):"Drawings and studies";doc.sheets.unshift(drawingSheet(x,g));extra++}
-  // Shape the walls: 7-8 drawings each where possible, one photograph for context, thin walls dropped,
-  // loose drawings grouped into "Drawings and studies" walls of 8.
-  const isD=x=>/^Drawing/.test(String(x.s||"")),by=new Map();for(const x of doc.sheets){if(!by.has(x.g))by.set(x.g,[]);by.get(x.g).push(x)}
-  const walls=[],spare=[];for(const [g,list] of by){const dr=list.filter(isD),ph=list.filter(x=>!isD(x));if(g==="Drawings and studies"){spare.push(...dr);continue}
-    walls.push({g,dr:dr.slice(0,8),ph:ph.slice(0,1)});spare.push(...dr.slice(8))}
-  const full=walls.filter(w=>w.dr.length>=4),keep=full.length>=3?full:walls.filter(w=>w.dr.length);
-  const lo=spare.filter(x=>!keep.some(w=>w.dr.includes(x)));for(let i=0;i+4<=lo.length&&i<32;i+=8){const g=i?`Drawings and studies ${i/8+1}`:"Drawings and studies";keep.push({g,dr:lo.slice(i,i+8).map(x=>({...x,g,t:g})),ph:[]})}
+  // Shape the walls: drawings and models first, 10-20 per wall where the archives allow, at least 5, plus one
+  // photograph for context. Loose drawings become "Drawings and studies" walls.
+  const by=new Map();for(const x of doc.sheets){if(!by.has(x.g))by.set(x.g,[]);by.get(x.g).push(x)}
+  const walls=[],spare=[];for(const [g,list] of by){const dr=list.filter(isStudy),ph=list.filter(x=>!isStudy(x));if(g==="Drawings and studies"){spare.push(...dr);continue}
+    walls.push({g,dr:dr.slice(0,20),ph:ph.slice(0,1)});spare.push(...dr.slice(20))}
+  const keep=walls.filter(w=>w.dr.length>=5).sort((a,b)=>b.dr.length-a.dr.length);
+  const lo=spare.filter(x=>!keep.some(w=>w.dr.includes(x)));for(let i=0;i+5<=lo.length&&i<64;i+=16){const g=i?`Drawings and studies ${i/16+1}`:"Drawings and studies";keep.push({g,dr:lo.slice(i,i+16).map(x=>({...x,g,t:g})),ph:[]})}
   doc.sheets=keep.flatMap(w=>[...w.dr,...w.ph]);doc.dn=keep.reduce((t,w)=>t+w.dr.length,0);
-  if(keep.length<3)for(const r of got.filter(r=>!r.nd).slice(0,3-keep.length))doc.sheets.push(...r.sheets);
   return doc}
 
 // 4. A quick count of an architect's drawings (one search), for ordering the index before a full build.
@@ -366,7 +387,7 @@ if(typeof module!=="undefined"&&module.exports)module.exports=PWEngine;
 // pinup.wall precedents in the browser. The daily builder (GitHub Actions) publishes data/index.json and one
 // data/a/<architect>.json per architect; the site reads those first, so walls appear instantly. Anything the
 // builder hasn't reached yet is built here with the same engine and kept in this browser for a week.
-const TTL=7*864e5,IDX="pwl-index-v5",DET="pwl-a8-",PRB="pwl-probe-v3";
+const TTL=7*864e5,IDX="pwl-index-v6",DET="pwl-a9-",PRB="pwl-probe-v3";
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const get=async(u,o)=>{for(let t=0;t<3;t++){try{const r=await fetch(u,o);if(r.ok)return await r.json();if(r.status===429)await sleep(3000)}catch(e){}await sleep(800*(t+1))}return {}};
 const txt=h=>{const d=new DOMParser().parseFromString(String(h||""),"text/html");return (d.body.textContent||"").replace(/\s+/g," ").trim()};
@@ -384,11 +405,12 @@ const emit=()=>{if(!PW.ok)return;clearTimeout(PW.t);PW.t=setTimeout(()=>{const a
 const blurb=d=>d?d.charAt(0).toUpperCase()+d.slice(1)+".":"";
 function apply(o){for(const a of o.arch){const k=a.k||E.slug(a.n);PW.k2q[k]=a.q;if(a.b)PW.built.add(k);const h=o.hero[a.q];
     // Built architects list every wall with its cover; the rest start with one card from their best-known building.
-    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit})):h?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
+    // With a prebuilt index, only built walls with at least 5 drawings or models are listed.
+    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src&&(w.n||0)>=5).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit})):(!PW.pre&&h)?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
     if(!sheets.length)continue;PW.idx[k]={title:a.n,year:a.y,blurb:blurb(a.d),...(a.dn!=null?{dn:a.dn}:{}),sheets}}
   emit()}
 
-async function loadIndex(){const p=await pre("data/index.json");if(p&&p.arch&&p.arch.length){PW.pre=true;apply(p);return}
+async function loadIndex(){const p=await pre("data/index.json");if(p&&p.arch&&p.arch.some(a=>a.b)){PW.pre=true;apply(p);return}
   const c=lget(IDX);if(c){apply(c);return}
   const out=await E.buildIndex(o=>apply(o));apply(out);lset(IDX,out)}
 async function openArch(k){if(PW.done.has(k)||PW.busyK.has(k))return;PW.busyK.add(k);
@@ -398,7 +420,7 @@ async function openArch(k){if(PW.done.has(k)||PW.busyK.has(k))return;PW.busyK.ad
     PW.det[k]=doc;PW.done.add(k);lset(DET+k,doc)}finally{PW.busyK.delete(k);emit()}}
 // Without a prebuilt index, count drawings in the background so the index can lead with drawing-rich architects.
 async function probeAll(){if(PW.pre)return;const done=lget(PRB)||{};let since=0;
-  const applyP=(k,p)=>{const d=PW.idx[k];if(!d)return;d.dn=p.n;if(p.h&&!d.sheets.some(s=>/^Drawing/.test(s.s)))d.sheets.unshift(p.h)};
+  const applyP=(k,p)=>{const d=PW.idx[k];if(!d)return;d.dn=p.n;if(p.h&&!d.sheets.some(s=>/^(Drawing|Model)/.test(s.s)))d.sheets.unshift(p.h)};
   for(const [k,p] of Object.entries(done))applyP(k,p);emit();
   const queue=Object.keys(PW.idx).filter(k=>!done[k]);
   await Promise.all([0,1,2].map(async()=>{while(queue.length){const k=queue.shift(),d=PW.idx[k];if(!d)continue;
@@ -459,7 +481,7 @@ const SAMPLE={id:"ebeddy",discipline:"Architecture",title:"E.B. Eddy Art School"
   {src:"img/t7.jpg",full:"img/f7.jpg",t:"Floor Plans, Levels 0–5",s:"1:350",w:24,h:48,x:102,y:29}]};
 
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const okSrc=s=>typeof s==="string"&&(/^https:\/\/commons\.wikimedia\.org\/wiki\/Special:FilePath\/[^\s"<>]+$/.test(s)||/^https:\/\/www\.artic\.edu\/iiif\/2\/[^\s"<>]+$/.test(s)||/^https:\/\/(upload|thumb)\.wikimedia\.org\/[^\s"<>]+$/.test(s)||/^img\/([tf]\d\.jpg|me\.png|demo\/[a-z0-9-]+\.jpg|pre\/[a-z0-9-]+\/[a-z0-9-]+\.jpg)$/.test(s)||/^\/_blob\/[A-Za-z0-9_-]{8,80}$/.test(s));
+const okSrc=s=>typeof s==="string"&&(/^https:\/\/commons\.wikimedia\.org\/wiki\/Special:FilePath\/[^\s"<>]+$/.test(s)||/^https:\/\/www\.artic\.edu\/iiif\/2\/[^\s"<>]+$/.test(s)||/^https:\/\/[^\s"<>]+$/.test(s)||/^https:\/\/(upload|thumb)\.wikimedia\.org\/[^\s"<>]+$/.test(s)||/^img\/([tf]\d\.jpg|me\.png|demo\/[a-z0-9-]+\.jpg|pre\/[a-z0-9-]+\/[a-z0-9-]+\.jpg)$/.test(s)||/^\/_blob\/[A-Za-z0-9_-]{8,80}$/.test(s));
 const num=(v,d)=>{v=+v;return isFinite(v)?v:d};
 const fmt=n=>String(Math.round(n*100)/100);
 const $=s=>document.querySelector(s);
@@ -760,7 +782,7 @@ function pinPack(list){const area=list.reduce((t,s)=>t+s.w*s.h,0);let W=Math.max
   for(;;W+=6){const rows=[];let row=[],x=6;for(const s of list){if(row.length&&x+s.w>W-6){rows.push(row);row=[];x=6}row.push(s);x+=s.w+4}if(row.length)rows.push(row);
     let y=7;for(const r of rows){const rw=r.reduce((t,s)=>t+s.w,0)+4*(r.length-1);let xx=(W-rw)/2;const rh=Math.max(...r.map(s=>s.h));for(const s of r){s.x=Math.round(xx*4)/4;s.y=y;xx+=s.w+4}y+=rh+4}
     if(y+12<=W/1.3||W>=480)return {w:W,h:Math.ceil(y+12)}}}
-function hang(sheets){let di=0,pi=0;const out=sheets.map((s,i)=>{const land=num(s.w,24)>=num(s.h,18),isD=/^Drawing/.test(String(s.s||""));
+function hang(sheets){let di=0,pi=0;const out=sheets.map((s,i)=>{const land=num(s.w,24)>=num(s.h,18),isD=/^(Drawing|Model)/.test(String(s.s||""));
     const k=i===0?"E":isD?["D","C","D","C","C"][di++%5]:["D","C","B","C"][pi++%4];const [a,b]=PAPER[k];return {...s,w:land?a:b,h:land?b:a,paper:true}});
   const order=out.slice(1).sort((a,b)=>b.h-a.h);const list=[out[0],...order].filter(Boolean);const wall=pinPack(list);return {sheets:list,wall}}
 const JUNK=/(26276060|Bahnhof_Potsdamer_Platz|BERLIN_WALL_SECTION|Short_section_of_the_Berlin_Wall|Gdansk_Shipyard_wall|West_section_of_ZBAD|HUA-1691|Bowenfels_Rail|Casa_Batll%C3%B3_front|File:CaB\.JPG|Syracuse_prim-vid|ANCExplorer|Torso_of_Elevation|Thangka|dinosaurs|BRA_1978_MiNr|Eduard_Gaertner|Uffizi_bild|Chigi_candlestick|Piombo_god_drawing|DETAIL_VIEW|VIEW_IN_ATTIC|SOUTH_FRONT_EXPOSURE|Church_of_St_Mary_Magdalene,_Reigate|Dehio_10_Dome_of_the_Rock|Plan_of_base_of_dome_LCCN|Juan_Bautista_de_Toledo|Parma_Palazzo_Ducale|Antonio_Gentile|Michelangelo_Second_design_for_wall_tomb|di_San_Secondo|CEDI-_ext_plan)/;
@@ -773,11 +795,11 @@ function rebuildPrec(){const arch=new Map();const sl=x=>String(x).toLowerCase().
     for(const x of dd){const g=x.g||(groups.has(x.t)?x.t:"Drawings and studies");if(!groups.has(g))groups.set(g,[]);groups.get(g).push(x)}
     for(const x of photos)(groups.get(x.t)||groups.set(x.t,[]).get(x.t)).push(x);
     const uid="pa:"+id,projects=new Map();let n=0;
-    for(const [g,list] of groups){if(!list.length)continue;const ordered=list.filter(x=>/^Drawing/.test(String(x.s||""))).concat(list.filter(x=>!/^Drawing/.test(String(x.s||""))));
-      const hung=hang(ordered),ph=hung.sheets.find(x=>!/^Drawing/.test(String(x.s||""))),ci=Math.max(0,hung.sheets.findIndex(x=>/^Drawing/.test(String(x.s||"")))),meta=ph?String(ph.s||""):"",yr=(meta.match(/^\d{3,4}/)||[""])[0],place=meta.replace(/^\d{3,4}\s*·\s*/,"");
-      const nd=hung.sheets.filter(x=>/^Drawing/.test(String(x.s||""))).length,np=hung.sheets.length-nd;
+    for(const [g,list] of groups){if(!list.length)continue;const ordered=list.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).concat(list.filter(x=>!/^(Drawing|Model)/.test(String(x.s||""))));
+      const hung=hang(ordered),ph=hung.sheets.find(x=>!/^(Drawing|Model)/.test(String(x.s||""))),ci=Math.max(0,hung.sheets.findIndex(x=>/^(Drawing|Model)/.test(String(x.s||"")))),meta=ph?String(ph.s||""):"",yr=(meta.match(/^\d{3,4}/)||[""])[0],place=meta.replace(/^\d{3,4}\s*·\s*/,"");
+      const nd=hung.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,np=hung.sheets.length-nd;
       const pid=sl(g);projects.set(pid,{id:pid,title:g,kind:"Precedent",discipline:"Architecture",year:yr,school:place||(b.title||""),blurb:`By ${b.title}. ${nd?`${nd} drawing${nd===1?"":"s"}`:""}${nd&&np?" and ":""}${np?`${np} photograph${np===1?"":"s"}`:""} from Wikimedia Commons, each credited below.`,created:num(b.created,0)-(n++),cover:ci,wall:hung.wall,sheets:hung.sheets})}
-    if(projects.size)arch.set(uid,{id:uid,key:id,title:b.title,year:b.year,blurb:b.blurb,projects,dn:Math.max(num(pd.dn,0),[...projects.values()].reduce((t,p)=>t+p.sheets.filter(x=>/^Drawing/.test(String(x.s||""))).length,0))})}
+    if(projects.size)arch.set(uid,{id:uid,key:id,title:b.title,year:b.year,blurb:b.blurb,projects,dn:Math.max(num(pd.dn,0),[...projects.values()].reduce((t,p)=>t+p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,0))})}
   S.precArch=arch;S.prec=new Map()}
 async function importPrecedents(pl){if(!S.isOwner||!S.assets||!S.db){toast("Only the site owner can add precedent drawings.");return}
   const list=(Array.isArray(pl.items)?pl.items:[]).slice(0,600),by=new Map(),meta=new Map();let n=0,skip=0,dup=0;
@@ -811,16 +833,16 @@ function vFinder(){const href="javascript:"+encodeURIComponent(FINDER);
   ${S.isOwner?`<div class="steps" style="list-style:none;padding:0;border-top:1px solid var(--soft);padding-top:22px"><h2 class="doto" style="margin:0;font-size:26px">Precedent builder</h2>
    <p>Only you see this. A second bookmark that fills the Precedents section in bulk: give it a list of architects and it finds their best-documented buildings on Wikidata, then several freely licensed drawings and photographs of each on Wikimedia Commons. It runs in one browser tab. Nothing is downloaded, installed or written to your computer; closing the tab discards it all.</p>
    <p>Drag <a class="btn red mono" id="bmk2" href="${esc("javascript:"+encodeURIComponent(BUILDER))}">pinup builder</a> to your bookmarks bar, or <button class="link" id="cpB2" type="button">copy its code</button>. Open any Commons page, click it, choose how many buildings, drawings and photos you want, and press Start. Batches appear as it goes: copy each one, then paste it here. Images already on the site are skipped, and each architect page has a button to remove what was imported.</p></div>`:""}`}
-const archCard=a=>{const ps=[...a.projects.values()].sort((x,y)=>y.sheets.filter(s=>/^Drawing/.test(String(s.s||""))).length-x.sheets.filter(s=>/^Drawing/.test(String(s.s||""))).length),c=ps.map(p=>coverOf(p)).find(Boolean),nd=ps.reduce((t,p)=>t+p.sheets.filter(x=>/^Drawing/.test(String(x.s||""))).length,0);
+const archCard=a=>{const ps=[...a.projects.values()].sort((x,y)=>y.sheets.filter(s=>/^(Drawing|Model)/.test(String(s.s||""))).length-x.sheets.filter(s=>/^(Drawing|Model)/.test(String(s.s||""))).length),c=ps.map(p=>coverOf(p)).find(Boolean),nd=ps.reduce((t,p)=>t+p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,0);
   return `<div class="card"><button class="open" data-prof="${esc(a.id)}" aria-label="${esc(a.title)} precedents"><span class="poster" style="aspect-ratio:.8">${c?`<img class="pcov" src="${esc(c)}" alt="" loading="lazy">`:""}</span><span class="ttl">${esc(a.title)}</span><span class="by"><span>${esc(a.year||"")} · ${ps.length} building${ps.length===1?"":"s"}${nd?` · ${nd} drawings`:""}</span></span></button></div>`};
-const nDraw=p=>(p.sheets||[]).filter(x=>/^Drawing/.test(String(x.s||""))).length;
-const isDrawCover=p=>/^Drawing/.test(String(((p.sheets||[])[num(p.cover,0)]||{}).s||""));
+const nDraw=p=>(p.sheets||[]).filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length;
+const isDrawCover=p=>/^(Drawing|Model)/.test(String(((p.sheets||[])[num(p.cover,0)]||{}).s||""));
 function precProjects(){const out=[];for(const a of S.precArch.values())for(const p of a.projects.values())out.push({...p,owner:a.id,_r:(a.dn||0)});
   return out.filter(p=>coverOf(p)).sort((x,y)=>(isDrawCover(y)-isDrawCover(x))||(Math.min(y._r,60)-Math.min(x._r,60))||(nDraw(y)-nDraw(x))||String(x.title).localeCompare(String(y.title)))}
 function vPrecedents(){const ps=precProjects(),lim=S.lim||60;
   return `<div class="head"><div class="mono mute">[ Precedents ]</div><h1 class="doto">Precedents</h1><p class="lede">${ps.length.toLocaleString()} buildings, each pinned as a wall of plans, sections and elevations from open archives, with every image credited. More arrive as ${S.precArch.size.toLocaleString()} architects are worked through. Want more? Use <button class="link" type="button" data-act="finder">the finder</button>.</p></div>
   ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading precedents…</div>`}`}
-function vPrecArch(uid){const a=archOf(uid);if(a&&window.pwLive)setTimeout(()=>pwLive.open(a.key),0);if(!a)return `<div class="empty">Loading precedents…</div>`;const nD=p=>p.sheets.filter(x=>/^Drawing/.test(String(x.s||""))).length;const ps=[...a.projects.values()].sort((x,y)=>nD(y)-nD(x)||(y.created||0)-(x.created||0));
+function vPrecArch(uid){const a=archOf(uid);if(a&&window.pwLive)setTimeout(()=>pwLive.open(a.key),0);if(!a)return `<div class="empty">Loading precedents…</div>`;const nD=p=>p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length;const ps=[...a.projects.values()].sort((x,y)=>nD(y)-nD(x)||(y.created||0)-(x.created||0));
   return `<div class="head"><div><div class="mono mute">[ Precedents · ${esc(a.year||"")} ]</div><h1 class="doto">${esc(a.title)}</h1><p class="lede">${esc(a.blurb||"")}</p>
     <p class="mono mute" style="font-size:12px;margin:10px 0 0">[ ${ps.length} building${ps.length===1?"":"s"} · drawings and photos from Wikimedia Commons ]</p>${window.pwLive&&pwLive.busy(a.key)?`<p class="mono mute" style="font-size:12px;margin:6px 0 0">[ finding more buildings and drawings… ]</p>`:""}
     <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px"><button class="btn" data-act="allArch">All architects</button><a class="btn" href="${esc(commonsQ(a.title+" architecture drawing"))}" target="_blank" rel="noopener">Find more drawings</a>${S.isOwner&&((S.precdraw.get(a.key)||{}).sheets||[]).length?`<button class="btn" id="paClear" data-k="${esc(a.key)}">Remove imported sheets</button>`:""}</div></div></div>
