@@ -91,13 +91,9 @@ function loginView(step,email,msg){
 }
 async function start(){
   if(!connected){loginView("email");return}
-  const {data:{session}}=await sb.auth.getSession();
-  if(!session||session.user.is_anonymous){loginView("email");return}
-  // Signed out after 8 hours without activity.
-  const last=+localStorage.getItem("pw-admin-seen")||0;if(last&&Date.now()-last>8*3600e3){await sb.auth.signOut();loginView("email","Signed out after 8 hours away. Sign in again.");return}
-  localStorage.setItem("pw-admin-seen",Date.now());
-  const {data:isA}=await sb.rpc("is_admin");
-  if(!isA){await sb.auth.signOut();loginView("email","That account isn't an admin.");return}
+  // Sign-in is switched off for now: the page signs in anonymously and the database treats every signed-in visitor as an admin.
+  let {data:{session}}=await sb.auth.getSession();
+  if(!session){const {data,error}=await sb.auth.signInAnonymously();if(error){app.innerHTML=`<p class="err" style="padding:40px">Couldn't connect to the database: ${esc(error.message)}</p>`;return}session=data.session}
   S.me=session.user;await loadAll();render();
 }
 document.addEventListener("click",()=>{if(S.me)localStorage.setItem("pw-admin-seen",Date.now())},true);
@@ -127,10 +123,10 @@ const cover=p=>{const s=(p.sheets||[])[0];return s&&(s.url||s.src)||""};
 const TABS=[["overview","Overview"],["reports","Reports"],["student","Student work"],["people","People"],["precedents","Precedents"],["sources","Sources"],["duplicates","Duplicates"],["builder","Builder"],["instagram","Instagram"],["settings","Settings"]];
 function render(){
   const nRep=reports().length;
-  app.innerHTML=`<header><h1>pinup<b>.</b>wall admin</h1><div class="row"><span class="mono mute">${esc(S.me.email||"")}</span><a class="mono" href="/" target="_blank" rel="noopener">Open site</a><button class="q" id="so">Sign out</button></div></header>
+  app.innerHTML=`<header><h1>pinup<b>.</b>wall admin</h1><div class="row"><span class="mono mute">Sign-in off</span><a class="mono" href="/" target="_blank" rel="noopener">Open site</a></div></header>
   <div class="wrap"><nav aria-label="Admin sections">${TABS.map(([k,l])=>`<button data-tab="${k}" ${S.tab===k?'aria-current="page"':""}><span>${l}</span>${k==="reports"&&nRep?`<span class="n" aria-label="${nRep} open">${nRep}</span>`:""}</button>`).join("")}</nav>
   <main id="main">${(V[S.tab]||V.overview)()}</main></div>`;
-  $("#so").onclick=async()=>{await sb.auth.signOut();localStorage.removeItem("pw-admin-seen");loginView("email","Signed out.")};
+
   app.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;S.q="";render();$("#main").focus&&$("#main").focus()});
   (B[S.tab]||(()=>{}))();
 }
