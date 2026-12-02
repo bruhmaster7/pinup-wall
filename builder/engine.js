@@ -213,19 +213,22 @@ async function folderWall(o){const out=[];
 const EQ="grundriss OR aufriss OR ansicht OR schnitt OR entwurf OR plattegrond OR bouwtekening OR doorsnede OR plan OR elevation OR section OR architectural OR architektur OR pianta OR ritning OR fasad";
 const EARCH=[
   {k:"tub",dp:"Museum of Architecture at Berlin Institute of Technology",name:"Architekturmuseum TU Berlin",q:"*:*",key:"colon"},
-  {k:"arkdes",dp:"Swedish Centre for Architecture and Design",name:"ArkDes, Swedish Centre for Architecture and Design",q:"*:*",key:"ark"},
+  {k:"arkdes",v:"2",dp:"Swedish Centre for Architecture and Design",name:"ArkDes, Swedish Centre for Architecture and Design",q:"*:*",key:"ark"},
   {k:"albertina",dp:"The Albertina Museum",name:"Albertina, Vienna (architecture collection)",q:EQ,key:"title"},
   {k:"labw",dp:"State Archives of Baden-Württemberg",name:"Landesarchiv Baden-Württemberg",q:EQ,key:"title"},
   {k:"fotothek",dp:"Deutsche Fotothek",name:"Deutsche Fotothek",q:EQ,key:"title"},
   {k:"rijks",dp:"Rijksmuseum",name:"Rijksmuseum",q:EQ,key:"title"}];
 const ENOT=/^(skizzenbuch|reiseskizz|studien|studie\b|dekorationsstudien|ornament|ohne titel|unbekannt|sammlung|mappe|album|varia|gravvårdar|biografiskt|restaurering|arkitekttävling|inredning)/i;
 const EDT=/^(ritning(ar)?|plan(ritning)?|fasad(er)?|sektion|perspektiv|montage|situationsplan|detalj(er)?|tävling|förslag|skiss|grundri(ss|ß)e?|aufri(ss|ß)e?|ansicht(en)?|schnitt(e)?|querschnitt|längsschnitt|durchschnitt|entwurf|entwürfe|lageplan|details?|plattegrond(en)?|doorsneden?|gevels?|bouwtekening(en)?|tekening(en)?|elevations?|sections?|cross[- ]section|floor ?plans?|ground ?plans?|designs?|ideal design|idealtypische[rn]? entw(urf|ürfe)|perspective|sketch(es)?|skizzen?|drawings?|zeichnung(en)?|pianta|prospetto|sezione|planta|alzado|coupe|élévation|fa[çc]ade|front|rückseite|seitenansicht|vorderansicht|cut|architektur|architecture|ohne titel|untitled|okänd)$/i;
-const EDW=/(ritning|plan\b|planritning|fasad|sektion|grundri|aufri|ansicht|schnitt|entwurf|plattegrond|doorsnede|gevel|tekening|elevation|section|drawing|zeichnung|design|pianta|prospetto|bouw|riss\b)/i;
+const EDW=/(ritning|skiss|perspektiv|detalj|sketch|skizze|plan\b|planritning|fasad|sektion|grundri|aufri|ansicht|schnitt|entwurf|plattegrond|doorsnede|gevel|tekening|elevation|section|drawing|zeichnung|design|pianta|prospetto|bouw|riss\b)/i;
 const eTitleKey=t=>{const keep=[];for(const s0 of String(t).split(/\s*(?:\n|:|;|,|\.\s)\s*/)){const s=s0.trim(),w=s.toLowerCase();if(!s)continue;
     if(EDT.test(w)||/\b(und|and|och|en|et|e)\b/.test(w)&&/(riss|plan|schnitt|section|elevation|fasad|ansicht|cut|perspektiv)/.test(w)||/^\d|^1:\d|^blatt|^sheet|^nr\.?|^no\.?\s?\d/.test(w)||/^(entwurf|design|plan|grundriss|ansicht|schnitt|ritning|perspektiv|fasad)\b/.test(w))continue;
     keep.push(s);if(keep.length>=2)break}
   const k=keep.join(", ");return k.length>=8&&/\s|,/.test(k)?k:""};
-const eArkKey=d=>{const L=String(d).split(/\s*(?:\n| \/ )\s*/).map(x=>x.trim().replace(/\.$/,"")).filter(x=>x&&x.length>=4&&!/^(anmärkningar|arkitekt|ritningsnummer|skala|datering|signerad|kommentar|fotograf)\b/i.test(x)&&!EDT.test(x.toLowerCase()));return L[0]?L[0].replace(/\s+/g," "):""};
+// ArkDes captions read "Building, place. What the sheet shows": the project is the part before the sheet's own caption,
+// so "Jägmästarboställe i Höje. Fasad mot söder" and "Jägmästarboställe i Höje. Tvärsektion" land on one wall.
+const arkCut=x=>{const re=/\.\s+/g;let m;while((m=re.exec(x))){if(m.index>=6)return x.slice(0,m.index)}return x};
+const eArkKey=d=>{const L=String(d).split(/\s*(?:\n| \/ )\s*/).map(x=>x.trim().replace(/\.$/,"")).filter(x=>x&&x.length>=4&&!/^(anmärkningar|arkitekt|ritningsnummer|skala|datering|signerad|kommentar|fotograf)\b/i.test(x)&&!EDT.test(x.toLowerCase()));return L[0]?arkCut(L[0]).replace(/\s+/g," ").trim():""};
 async function euroArchive(a,log){const recs=[];let cur="*",pg=0;
   while(cur){const j=await get("https://api.europeana.eu/record/v2/search.json?"+new URLSearchParams({wskey:"api2demo",query:a.q||"*:*",qf:`DATA_PROVIDER:"${a.dp}"`,reusability:"open",media:"true",rows:"100",cursor:cur,profile:a.key==="ark"?"rich":"standard"}));
     if(!j||!j.items)break;cur=j.nextCursor;if(++pg%100===0&&log)log(`${a.name}: ${recs.length} sheets read…`);
@@ -243,13 +246,17 @@ function euroProjects(a,recs){const by=new Map();for(const r of recs){const k=r.
   const out=[];for(const [,l] of by){const seen=new Set(),u=l.filter(r=>!seen.has(r.img)&&seen.add(r.img));if(u.length<5)continue;
     u.sort((x,y)=>x.sheet.localeCompare(y.sheet,"de",{numeric:true}));
     // Large projects: an even spread of 20 sheets across the set.
-    const pick=u.length<=20?u:Array.from({length:20},(_,i)=>u[Math.floor(i*u.length/20)]);
+    // Drawings first: a project with many photographs still gets its drawings on the wall.
+    const even=(l,n)=>l.length<=n?l:Array.from({length:n},(_,i)=>l[Math.floor(i*l.length/n)]);
+    const dr=u.filter(r=>!/^Foto · /.test(r.sheet)),ph=u.filter(r=>/^Foto · /.test(r.sheet));
+    if(dr.length<5)continue;
+    const pick=even(dr,18).concat(even(ph,20-Math.min(dr.length,18))).sort((x,y)=>x.sheet.localeCompare(y.sheet,"de",{numeric:true}));
     const cnt={};for(const r of u)if(r.c)cnt[r.c]=(cnt[r.c]||0)+1;const author=Object.keys(cnt).sort((x,y)=>cnt[y]-cnt[x])[0]||"";
     const key=u[0].key.charAt(0).toUpperCase()+u[0].key.slice(1);
     const sheets=pick.map(r=>{const photo=/^foto|\bfoto|photograph/i.test(r.sheet),mdl=/modell|model/i.test(r.sheet);
       return {src:r.img,full:r.img,t:key,g:key,s:((photo?"Photo":mdl?"Model":"Drawing")+(r.yr?" · "+r.yr:"")+" · "+r.sheet.replace(/^Foto · /,"")).slice(0,120),w:4,h:3,
         credit:{author:(r.c||a.name).slice(0,120),licence:/zero|mark/i.test(r.rights)?"Public domain":/by-sa/i.test(r.rights)?"CC BY-SA":"CC BY",url:r.rights,source:r.guid}}});
-    out.push({g:key,place:(key.split(",").slice(1).join(",").trim()),author,sheets,total:u.length})}
+    out.push({g:key,place:(key.split(",").slice(1).join(",").trim()),author,sheets,total:u.length,drawings:dr.length})}
   return out}
 
 // Building sweep: every building on Wikidata that has a Commons category, class by class and country by country,

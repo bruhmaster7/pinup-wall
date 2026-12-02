@@ -104,6 +104,8 @@ const TAGS = new Map(), wallSrc = new Map();
 { const tm = await pull("data/tags/meta.json"); const n = (tm && tm.shards) || 0; const ids = [...Array(n).keys()];
   await Promise.all([0, 1, 2, 3].map(async () => { while (ids.length) { const d = await pull("data/tags/c" + ids.pop() + ".json"); if (d) for (const [k, v] of Object.entries(d)) TAGS.set(k, v); } }));
   log(`Carried over tags for ${TAGS.size} images.`); }
+// Images that could not be read (count of failed tries); after 2 they are left alone.
+const FAIL = new Map(Object.entries((await pull("data/tags/fail.json")) || {}));
 const tagsFor = (k, g, cover) => { const cnt = new Map();
   for (const s of (wallSrc.get(k + "|" + g) || (cover ? [cover] : []))) for (const id of String(TAGS.get(s) || "").split("|")[0].split(",").filter(Boolean)) cnt.set(id, (cnt.get(id) || 0) + 1);
   const t = [...cnt].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 8); return t.length ? t : undefined; };
@@ -123,7 +125,9 @@ async function writeTags() {
     await fs.writeFile(`${OUT}/tags/idx/${id}.json`, JSON.stringify({ arch: [...grp.values()], hero: {} }));
   }
   await fs.writeFile(`${OUT}/tags/words.json`, JSON.stringify({ words: WORDS, tags: [...by.keys()] }));
-  await fs.writeFile(`${OUT}/tags/meta.json`, JSON.stringify({ shards, images: TAGS.size }));
+  await fs.writeFile(`${OUT}/tags/fail.json`, JSON.stringify(Object.fromEntries(FAIL)));
+  const { TAGV, MODEL } = await import("./tagger.mjs");
+  await fs.writeFile(`${OUT}/tags/meta.json`, JSON.stringify({ shards, images: TAGS.size, current: [...TAGS.values()].filter(v => String(v).split("|")[2] === TAGV).length, failed: [...FAIL.values()].filter(n => n >= 2).length, v: TAGV, model: MODEL }));
 }
 // Publish along the way (every 40 minutes), so a long run shows progress on the site.
 const deploy = () => new Promise(ok => {
@@ -154,27 +158,35 @@ const usedSrc = new Set();
 for (const f of await fs.readdir(OUT + "/a")) if (!f.startsWith("s-")) { try { const d = JSON.parse(await fs.readFile(OUT + "/a/" + f, "utf8")); for (const x of d.sheets || []) if (x.credit && x.credit.source) usedSrc.add(x.credit.source); } catch (e) {} }
 const groupFor = (base, title, blurb) => { let i = 1; while (true) { const k = `s-${base}-${i}`; const g = groups.get(k); if (!g) { const ng = { k, title: i > 1 ? `${title} (${i})` : title, blurb, year: "", walls: [] }; groups.set(k, ng); return ng; } if (g.walls.length < 60) return g; i++; } };
 const addWall = (grp, w) => { const sheets = w.sheets.filter(x => !(x.credit && usedSrc.has(x.credit.source))); if (sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length < 5) return false; grp.walls.push({ g: w.g, place: w.place || "", sheets }); grp.b = Date.now(); return true; };
+// Sources that had nothing new are left alone for a few days instead of being re-read every run.
+meta.empty = meta.empty || {};
+const resting = (k, days) => meta.empty[k] && Date.now() - meta.empty[k] < days * 864e5;
+const rest = (k, nothing) => { if (nothing) meta.empty[k] = Date.now(); else delete meta.empty[k]; };
 // Museum drawing archives on Europeana (public domain first), one collection per architect.
 for (const a of E.EARCH) {
-  if (Date.now() - t0 > SURVEY_MS || meta.done["E " + a.k] || !on(a.k)) continue;
+  const dk = "E " + a.k + (a.v ? " v" + a.v : "");
+  if (Date.now() - t0 > SURVEY_MS || meta.done[dk] || !on(a.k) || resting(dk, 7)) continue;
   const recs = await E.euroArchive(a, log);
   const walls = E.euroProjects(a, recs);
   log(`${a.name}: ${recs.length} open sheets, ${walls.length} projects with 5+ sheets.`);
+  let added = 0; const why = { done: 0, few: 0 };
+  const have = new Set([...groups.values()].filter(g => g.k.startsWith("s-" + a.k + "-")).flatMap(g => g.walls.map(w => w.g)));
   for (const w of walls) {
-    if (meta.done["E " + a.k + " " + w.g]) continue;
+    if (have.has(w.g)) { why.done++; continue; }
     const who = w.author || "Unknown architects";
     const grp = groupFor(a.k + "-" + E.slug(who), `${a.name} · ${who}`, `Drawings from the ${a.name}, in the public domain unless marked. Each wall is one project.`);
-    if (addWall(grp, w)) sw++;
-    meta.done["E " + a.k + " " + w.g] = 1;
+    // Only projects that made it onto a wall are marked done, so a project turned away now can come in after a fix.
+    if (addWall(grp, w)) { sw++; added++; meta.done["E " + a.k + " " + w.g] = 1; } else why.few++;
   }
-  if (recs.length > 0) meta.done["E " + a.k] = Date.now();
+  log(`${a.name}: ${added} new walls (${why.done} already on the site, ${why.few} with fewer than 5 drawings left after removing repeats).`);
+  if (recs.length > 0) meta.done[dk] = Date.now(); else rest(dk, true);
   maybeDeploy();
 }
 for (const kind of ["HABS", "HAER"]) {
   if (Date.now() - t0 > SURVEY_MS) break;
-  if (!on(kind.toLowerCase())) continue;
+  if (!on(kind.toLowerCase()) || resting(kind, 3)) continue;
   const sets = (await E.surveySets(kind)).filter(x => !meta.done[x.code]);
-  log(`${kind}: ${sets.length} new drawing sets with 5+ sheets.`);
+  log(`${kind}: ${sets.length} new drawing sets with 5+ sheets.`); rest(kind, !sets.length);
   await Promise.all([0, 1, 2, 3, 4, 5].map(async () => {
     while (sets.length && Date.now() - t0 < SURVEY_MS) {
       const set = sets.shift();
@@ -185,9 +197,9 @@ for (const kind of ["HABS", "HAER"]) {
     }
   }));
 }
-if (Date.now() - t0 < SURVEY_MS && on("folders")) {
+if (Date.now() - t0 < SURVEY_MS && on("folders") && !resting("folders", 3)) {
   const fc = (await E.folderCandidates()).filter(o => !meta.done["F " + o.name]);
-  log(`Commons drawing folders: ${fc.length} new buildings.`);
+  log(`Commons drawing folders: ${fc.length} new buildings.`); rest("folders", !fc.length);
   await Promise.all([0, 1, 2, 3, 4, 5].map(async () => {
     while (fc.length && Date.now() - t0 < SURVEY_MS) {
       const o = fc.shift();
@@ -258,27 +270,64 @@ if (on("instagram")) try { const { igRun } = await import("./instagram.mjs"); le
 // 4. Image tags: look at the images themselves (CLIP), covers of every wall first, then up to 4 sheets a wall.
 if (TAG_MS > 0) {
   const tEnd = Math.min(Date.now() + TAG_MS, t0 + MAX_MS - 20 * 60e3);
-  const covers = [], rest = [];
-  const addWallSrc = (k, g, sheets) => { const l = sheets.filter(x => x && x.src).slice(0, 4).map(x => x.src); if (!l.length) return;
-    wallSrc.set(k + "|" + g, l); covers.push(l[0]); rest.push(...l.slice(1)); };
+  const covers = [], rest = [], hintOf = new Map();
+  const addWallSrc = (k, g, sheets) => { const l = sheets.filter(x => x && x.src).slice(0, 4); if (!l.length) return;
+    for (const x of l) hintOf.set(x.src, (x.s || "") + " · " + g);
+    wallSrc.set(k + "|" + g, l.map(x => x.src)); covers.push(l[0].src); rest.push(...l.slice(1).map(x => x.src)); };
   for (const grp of groups.values()) for (const w of grp.walls) addWallSrc(grp.k, w.g, w.sheets.filter(x => /^(Drawing|Model|Photo)/.test(x.s)));
   for (const f of await fs.readdir(OUT + "/a")) if (!f.startsWith("s-")) { try { const d = JSON.parse(await fs.readFile(OUT + "/a/" + f, "utf8")); const k = f.replace(/\.json$/, ""), by = new Map();
     for (const x of d.sheets || []) { if (!by.has(x.g)) by.set(x.g, []); by.get(x.g).push(x); }
     for (const [g, l] of by) addWallSrc(k, g, l.filter(x => /^(Drawing|Model)/.test(x.s)).concat(l.filter(x => !/^(Drawing|Model)/.test(x.s)))); } catch (e) {} }
-  const queue = [...new Set(covers.concat(rest))].filter(s => !TAGS.has(s));
-  log(`Tagging: ${queue.length} images waiting (${TAGS.size} already tagged).`);
+  const { TAGV } = await import("./tagger.mjs");
+  const current = v => String(v || "").split("|")[2] === TAGV;
+  // Never-tagged images first (covers before other sheets), then images tagged by the older tagger.
+  const queue = [...new Set(covers.concat(rest))].filter(s => !current(TAGS.get(s)) && (FAIL.get(s) || 0) < 2)
+    .map((s, i) => [s, (TAGS.has(s) ? 1e9 : 0) + i]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
+  log(`Tagging: ${queue.length} images waiting (${[...TAGS.values()].filter(current).length} tagged with the current tagger).`);
+  // A small copy of each image is enough for the tagger (it looks at 224 px): quicker, and lighter on the archives.
+  const small = src => { try { const u = new URL(src), h = u.hostname;
+      if (/(^|\.)wikimedia\.org$/.test(h)) { u.search = "";
+        if (/\/thumb\//.test(u.pathname)) { u.pathname = u.pathname.replace(/\/([^/]*?)\d+px-([^/]+)$/, (m, a, b) => "/" + a + "330px-" + b); return u.href; }
+        const m = u.pathname.match(/^\/wikipedia\/commons\/([0-9a-f])\/([0-9a-f]{2})\/([^/]+)$/);
+        if (m) { const f = m[3], ext = f.split(".").pop().toLowerCase();
+          const nm = /^tiff?$/.test(ext) ? `lossy-page1-330px-${f}.jpg` : ext === "pdf" ? `page1-330px-${f}.jpg` : ext === "svg" ? `330px-${f}.png` : `330px-${f}`;
+          u.pathname = `/wikipedia/commons/thumb/${m[1]}/${m[2]}/${f}/${nm}`; return u.href; } }
+      if (h === "mm.dimu.org") { u.searchParams.set("dimension", "400x400"); return u.href; }
+      if (/(ggpht|googleusercontent)\.com$/.test(h)) return src.replace(/=[a-z]\d[^/]*$/i, "") + "=s400";
+    } catch (e) {} return src; };
+  // Polite fetching: a few at a time per site, and a pause for that site when it says "too many requests".
+  const busy = new Map(), pause = new Map(), sleep = ms => new Promise(r => setTimeout(r, ms));
+  const LIM = h => /wikimedia\.org$/.test(h) ? 2 : 3;
+  async function getImg(src) {
+    const u = small(src); let h = ""; try { h = new URL(u).hostname; } catch (e) {}
+    for (let a = 0; a < 3; a++) {
+      while ((busy.get(h) || 0) >= LIM(h) || (pause.get(h) || 0) > Date.now()) await sleep(250);
+      busy.set(h, (busy.get(h) || 0) + 1);
+      try {
+        const r = await fetch(u, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(30e3) });
+        if (r.status === 429 || r.status === 503) { pause.set(h, Date.now() + 30e3 * (a + 1)); if (a === 2) throw new Error("HTTP " + r.status); continue; }
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const ct = (r.headers.get("content-type") || "").split(";")[0];
+        if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(ct)) throw new Error("not a readable image (" + (ct || "no type") + ")");
+        return await r.blob();
+      } catch (e) { if (a === 2 || /^(HTTP|not a readable)/.test(e.message)) throw e; await sleep(3000 * (a + 1)); }
+      finally { busy.set(h, busy.get(h) - 1); }
+    }
+    throw new Error("gave up");
+  }
   try {
-    const { T, tagger } = await getTagger(); let n = 0, bad = 0;
-    await Promise.all([0, 1, 2].map(async () => {
+    const { T, tagger } = await getTagger(); let n = 0, bad = 0; const why = new Map();
+    await Promise.all([0, 1, 2, 3, 4, 5].map(async () => {
       while (queue.length && Date.now() < tEnd) {
         const src = queue.shift();
-        try { const r = await fetch(src, { headers: { "User-Agent": UA } }); if (!r.ok) throw new Error(r.status);
-          const im = await T.RawImage.fromBlob(await r.blob()); const a = await tagger.analyze(im); TAGS.set(src, a.tags.join(",") + "|" + a.sig); n++;
+        try { const im = await T.RawImage.fromBlob(await getImg(src)); const a = await tagger.analyze(im, hintOf.get(src));
+          TAGS.set(src, a.tags.join(",") + "|" + a.sig + "|" + TAGV); FAIL.delete(src); n++;
           if (n % 500 === 0) { log(`${n} images tagged…`); maybeDeploy(); }
-        } catch (e) { if (++bad % 200 === 0) log(`${bad} images could not be tagged (last: ${e.message})`); }
+        } catch (e) { FAIL.set(src, (FAIL.get(src) || 0) + 1); bad++; const k = e.message.replace(/\(.*$/, "").slice(0, 40); why.set(k, (why.get(k) || 0) + 1);
+          if (bad % 500 === 0) log(`${bad} images could not be tagged so far`); }
       }
     }));
-    log(`Tagged ${n} images this run; ${TAGS.size} in all.`);
+    log(`Tagged ${n} images this run (${bad} could not be read: ${[...why].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, c]) => k + " " + c).join(", ")}).`);
   } catch (e) { log("Tagging skipped: " + e.message); }
   await writeSurvey();
 }
