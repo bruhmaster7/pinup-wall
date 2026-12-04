@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 // pinup.wall daily precedent builder. Runs on GitHub Actions (see .github/workflows/build.yml).
 // 1. Refreshes the architect index from Wikidata.
 // 2. Carries over every architect wall already published on the live site.
@@ -106,6 +107,8 @@ const TAGS = new Map(), wallSrc = new Map();
   log(`Carried over tags for ${TAGS.size} images.`); }
 // Images that could not be read (count of failed tries); after 2 they are left alone.
 const FAIL = new Map(Object.entries((await pull("data/tags/fail.json")) || {}));
+// Once: give TU Berlin and other Europeana-sourced images another try, now through Europeana's thumbnails.
+if (FAIL.get("__v") !== 2) { for (const k of [...FAIL.keys()]) if (/tu-berlin\.de|albertina\.at|landesarchiv-bw\.de/.test(k)) FAIL.delete(k); FAIL.set("__v", 2); }
 const tagsFor = (k, g, cover) => { const cnt = new Map();
   for (const s of (wallSrc.get(k + "|" + g) || (cover ? [cover] : []))) for (const id of String(TAGS.get(s) || "").split("|")[0].split(",").filter(Boolean)) cnt.set(id, (cnt.get(id) || 0) + 1);
   const t = [...cnt].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 8); return t.length ? t : undefined; };
@@ -333,6 +336,8 @@ if (TAG_MS > 0) {
           u.pathname = `/wikipedia/commons/thumb/${m[1]}/${m[2]}/${f}/${nm}`; return u.href; } }
       if (h === "mm.dimu.org") { u.searchParams.set("dimension", "400x400"); return u.href; }
       if (/(ggpht|googleusercontent)\.com$/.test(h)) return src.replace(/=[a-z]\d[^/]*$/i, "") + "=s400";
+      // Archives that came through Europeana (TU Berlin and others) often refuse direct requests: use Europeana's thumbnail.
+      if (/(tu-berlin\.de|albertina\.at|landesarchiv-bw\.de)$/.test(h)) return "https://api.europeana.eu/thumbnail/v3/400/" + createHash("md5").update(src).digest("hex");
     } catch (e) {} return src; };
   // Polite fetching: a few at a time per site, and a pause for that site when it says "too many requests".
   const busy = new Map(), pause = new Map(), sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -362,7 +367,7 @@ if (TAG_MS > 0) {
         try { const im = await T.RawImage.fromBlob(await getImg(src)); const a = await tagger.analyze(im, hintOf.get(src));
           TAGS.set(src, a.tags.join(",") + "|" + a.sig + "|" + TAGV + "|" + (a.dh || "")); FAIL.delete(src); n++;
           if (n % 500 === 0) { log(`${n} images tagged…`); maybeDeploy(); }
-        } catch (e) { FAIL.set(src, (FAIL.get(src) || 0) + 1); bad++; const k = e.message.replace(/\(.*$/, "").slice(0, 40); why.set(k, (why.get(k) || 0) + 1);
+        } catch (e) { FAIL.set(src, (FAIL.get(src) || 0) + 1); bad++; const k = e.message.slice(0, 60); why.set(k, (why.get(k) || 0) + 1);
           if (bad % 500 === 0) log(`${bad} images could not be tagged so far`); }
       }
     }));
