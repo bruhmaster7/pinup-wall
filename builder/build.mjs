@@ -116,7 +116,7 @@ async function writeTags() {
   for (let i = 0; i < all.length; i += SH) await fs.writeFile(`${OUT}/tags/c${shards++}.json`, JSON.stringify(Object.fromEntries(all.slice(i, i + SH))));
   // One index file per tag: the walls carrying it, grouped by collection, so search can reach walls not loaded yet.
   const by = new Map();
-  for (const e of archEntries.concat(surveyEntries)) for (const w of e.w || []) if ((w.n || 0) >= 5) for (const id of w.t || []) {
+  for (const e of archEntries.concat(surveyEntries)) for (const w of e.w || []) if ((w.n || 0) >= 1) for (const id of w.t || []) {
     if (!by.has(id)) by.set(id, []); by.get(id).push([e, w]); }
   const { WORDS } = await import("./tagger.mjs");
   for (const [id, l] of by) {
@@ -175,7 +175,16 @@ if (!meta.restored1) {
 const usedSrc = new Set();
 for (const f of await fs.readdir(OUT + "/a")) if (!f.startsWith("s-")) { try { const d = JSON.parse(await fs.readFile(OUT + "/a/" + f, "utf8")); for (const x of d.sheets || []) if (x.credit && x.credit.source) usedSrc.add(x.credit.source); } catch (e) {} }
 const groupFor = (base, title, blurb) => { let i = 1; while (true) { const k = `s-${base}-${i}`; const g = groups.get(k); if (!g) { const ng = { k, title: i > 1 ? `${title} (${i})` : title, blurb, year: "", walls: [] }; groups.set(k, ng); return ng; } if (g.walls.length < 60) return g; i++; } };
-const addWall = (grp, w) => { const sheets = w.sheets.filter(x => !(x.credit && usedSrc.has(x.credit.source))); if (sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length < 5) return false; grp.walls.push({ g: w.g, place: w.place || "", sheets }); grp.b = Date.now(); return true; };
+// A wall with 5+ drawings goes on the main collection; 1 to 4 drawings go on its "Small sets" twin, which the site keeps out of the main feeds.
+const HIST = {};
+const tally = (src, n) => { const h = HIST[src] || (HIST[src] = [0, 0, 0, 0, 0, 0]); h[Math.min(n, 5)]++; };
+const smallFor = grp => { const base = grp.k.replace(/^s-/, "").replace(/-\d+$/, ""), t = String(grp.title || "").replace(/ \(\d+\)$/, "");
+  return groupFor("small-" + base, "Small sets · " + t, "Buildings with only 1 to 4 drawings in the open archives. " + (grp.blurb || "")); };
+const addWall = (grp, w) => { const sheets = w.sheets.filter(x => !(x.credit && usedSrc.has(x.credit.source)));
+  const dn = sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length; tally(grp.k.replace(/^s-/, "").split("-")[0], dn);
+  if (dn < 1) return false;
+  const g = dn >= 5 ? grp : smallFor(grp);
+  g.walls.push({ g: w.g, place: w.place || "", sheets }); g.b = Date.now(); return true; };
 // Sources that had nothing new are left alone for a few days instead of being re-read every run.
 meta.empty = meta.empty || {};
 const resting = (k, days) => meta.empty[k] && Date.now() - meta.empty[k] < days * 864e5;
@@ -186,9 +195,9 @@ for (const a of E.EARCH) {
   if (Date.now() - t0 > SURVEY_MS || meta.done[dk] || !on(a.k) || resting(dk, 7)) continue;
   const recs = await E.euroArchive(a, log);
   const walls = E.euroProjects(a, recs);
-  log(`${a.name}: ${recs.length} open sheets, ${walls.length} projects with 5+ sheets.`);
+  log(`${a.name}: ${recs.length} open sheets, ${walls.length} projects with drawings.`);
   let added = 0; const why = { done: 0, few: 0 };
-  const have = new Set([...groups.values()].filter(g => g.k.startsWith("s-" + a.k + "-")).flatMap(g => g.walls.map(w => w.g)));
+  const have = new Set([...groups.values()].filter(g => g.k.startsWith("s-" + a.k + "-") || g.k.startsWith("s-small-" + a.k + "-")).flatMap(g => g.walls.map(w => w.g)));
   for (const w of walls) {
     if (have.has(w.g)) { why.done++; continue; }
     const who = w.author || "Unknown architects";
@@ -196,15 +205,15 @@ for (const a of E.EARCH) {
     // Only projects that made it onto a wall are marked done, so a project turned away now can come in after a fix.
     if (addWall(grp, w)) { sw++; added++; meta.done["E " + a.k + " " + w.g] = 1; } else why.few++;
   }
-  log(`${a.name}: ${added} new walls (${why.done} already on the site, ${why.few} with fewer than 5 drawings left after removing repeats).`);
+  log(`${a.name}: ${added} new walls (${why.done} already on the site, ${why.few} with no drawings left after removing repeats).`);
   if (recs.length > 0) meta.done[dk] = Date.now(); else rest(dk, true);
   maybeDeploy();
 }
 for (const kind of ["HABS", "HAER"]) {
   if (Date.now() - t0 > SURVEY_MS) break;
-  if (!on(kind.toLowerCase()) || resting(kind, 3)) continue;
+  if (!on(kind.toLowerCase()) || resting(kind + "2", 3)) continue;
   const sets = (await E.surveySets(kind)).filter(x => !meta.done[x.code]);
-  log(`${kind}: ${sets.length} new drawing sets with 5+ sheets.`); rest(kind, !sets.length);
+  log(`${kind}: ${sets.length} new drawing sets.`); rest(kind + "2", !sets.length);
   await Promise.all([0, 1, 2, 3, 4, 5].map(async () => {
     while (sets.length && Date.now() - t0 < SURVEY_MS) {
       const set = sets.shift();
@@ -215,9 +224,9 @@ for (const kind of ["HABS", "HAER"]) {
     }
   }));
 }
-if (Date.now() - t0 < SURVEY_MS && on("folders") && !resting("folders", 3)) {
+if (Date.now() - t0 < SURVEY_MS && on("folders") && !resting("folders2", 3)) {
   const fc = (await E.folderCandidates()).filter(o => !meta.done["F " + o.name]);
-  log(`Commons drawing folders: ${fc.length} new buildings.`); rest("folders", !fc.length);
+  log(`Commons drawing folders: ${fc.length} new buildings.`); rest("folders2", !fc.length);
   await Promise.all([0, 1, 2, 3, 4, 5].map(async () => {
     while (fc.length && Date.now() - t0 < SURVEY_MS) {
       const o = fc.shift();
@@ -263,6 +272,9 @@ async function writeSurvey() {
   if (rep.sheets > 300) { log(`Duplicates: ${rep.sheets} repeats found in one pass, too many to trust; nothing removed.`);
     rep = dedupe({ groups, archWalls, hidden: HIDDEN, sigOf: () => "" }); }
   else for (const [k, g] of trial) groups.set(k, g);
+  // Walls that fell under 5 drawings once repeats were taken out move to the small sets instead of disappearing.
+  for (const { grp, w } of rep.demoted || []) { const sg = smallFor(grp); if (!sg.walls.some(x => x.g === w.g)) sg.walls.push(w); }
+  if ((rep.demoted || []).length) log(`Duplicates: ${rep.demoted.length} walls moved to small sets.`);
   await fs.writeFile(`${OUT}/dedupe.json`, JSON.stringify(rep));
   if (rep.sheets || rep.walls || rep.merged.length) log(`Duplicates: ${rep.sheets} repeated images removed, ${rep.merged.length} walls merged, ${rep.walls} walls too small after that.`); }
 // Write collections (as architect-style docs) and the paged collection list.
@@ -275,12 +287,15 @@ for (const g of all) {
 const entries = all.map(g => ({ k: g.k, n: g.title, y: "", d: g.blurb, b: g.b || Date.now(), dn: g.walls.reduce((t, w) => t + w.sheets.length, 0),
   w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; return { g: w.g, n: w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, t: tagsFor(g.k, w.g, c.src), c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
 surveyEntries = entries;
-entries.sort((a, b) => b.w.length - a.w.length);
+// Main collections first (the site reads pages in order), small sets after.
+entries.sort((a, b) => (a.k.startsWith("s-small-") - b.k.startsWith("s-small-")) || b.w.length - a.w.length);
 const PAGE = 12; let pages = 0;
 for (let i = 0; i < entries.length; i += PAGE) await fs.writeFile(`${S_DIR}/${pages++}.json`, JSON.stringify({ arch: entries.slice(i, i + PAGE), hero: {} }));
 meta.pages = pages; meta.groups = all.map(g => g.k); meta.walls = all.reduce((t, g) => t + g.walls.length, 0);
+meta.small = all.filter(g => g.k.startsWith("s-small-")).reduce((t, g) => t + g.walls.length, 0);
 await fs.writeFile(`${S_DIR}/meta.json`, JSON.stringify(meta));
-return log(`Survey: ${sw} new walls this run; ${meta.walls} survey walls in ${all.length} collections.`);
+const hist = Object.entries(HIST).map(([k, h]) => `${k} ${h.slice(1).join("/")}`).join("; ");
+return log(`Survey: ${sw} new walls this run; ${meta.walls} survey walls (${meta.walls - meta.small} with 5+ drawings, ${meta.small} small sets) in ${all.length} collections.` + (hist ? ` Walls by drawings 1/2/3/4/5+ this run: ${hist}.` : ""));
 }
 
 // The CLIP tagger, loaded once per run.

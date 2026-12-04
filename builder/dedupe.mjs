@@ -41,7 +41,9 @@ export function dedupe({ groups, archWalls, sigOf, hidden }) {
         for (const x of w.sheets) if (first.wall.sheets.length < 20 && !seen.has(x.src)) { first.wall.sheets.push(x); seen.add(x.src); }
         rep.merged.push([grp.k + " · " + w.g, first.k + " · " + first.wall.g]); continue;
       }
-      if (w.sheets.filter(isDraw).length < 5) { rep.walls++; continue; }
+      // Main walls need 5 drawings; "small" collections take 1 to 4. A main wall that falls under 5 is handed back to be moved.
+      const nd = w.sheets.filter(isDraw).length, min = grp.k.startsWith("s-small-") ? 1 : 5;
+      if (nd < min) { if (nd >= 1) (rep.demoted = rep.demoted || []).push({ grp, w }); else rep.walls++; continue; }
       if (first && first.arch) rep.merged.push([grp.k + " · " + w.g, "also on " + first.k + " · " + first.g + " (kept both)"]);
       if (okToMerge(n) && !names.has(n)) names.set(n, { k: grp.k, wall: w });
       keep.push(w);

@@ -153,7 +153,7 @@ async function surveySets(kind){const seen=new Map();
   for(const sort of ["create_timestamp_asc","create_timestamp_desc"])for(let off=0;off<10000;off+=500){
     const r=await api({action:"query",list:"search",srnamespace:"6",srsearch:`"sheet 1 of" ${kind}`,srlimit:"500",sroffset:String(off),srsort:sort,srprop:""});
     const hits=(r.query&&r.query.search)||[];if(!hits.length)break;
-    for(const h of hits){const m=h.title.match(SETRE);if(!m)continue;const n=+m[4];if(n<5)continue;const code=m[2].toUpperCase()+" "+m[3];if(seen.has(code))continue;
+    for(const h of hits){const m=h.title.match(SETRE);if(!m)continue;const n=+m[4];if(n<1)continue;const code=m[2].toUpperCase()+" "+m[3];if(seen.has(code))continue;
       const parts=m[1].split(/,\s*/),st=(m[1].match(/,\s*([A-Z]{2})\s*$/)||[])[1]||"";
       seen.set(code,{code,kind:m[2].toUpperCase(),n,name:parts[0].slice(0,90),place:parts.slice(1).join(", ").slice(0,120),st})}
     if(hits.length<500)break}
@@ -172,7 +172,7 @@ async function folderCandidates(){const by=new Map();
       for(const c of (r.query&&r.query.allcategories)||[]){const name=c.category.slice(pre.length).trim();if((c.files||0)<3||!name||NOTX.test(name)||/^(buildings|houses|churches|castles|the )/i.test(name))continue;
         const o=by.get(name)||{name,cats:[],files:0};o.cats.push("Category:"+c.category);o.files+=c.files||0;by.set(name,o)}
       cont=r.continue&&r.continue.accontinue;pages++}while(cont&&pages<60)}
-  const cand=[...by.values()].filter(o=>o.files>=5);
+  const cand=[...by.values()].filter(o=>o.files>=1);
   // Keep only folders whose subject is an architectural structure on Wikidata.
   const keep=[];for(let i=0;i<cand.length;i+=45){const chunk=cand.slice(i,i+45);
     const pr=await api({action:"query",prop:"pageprops",ppprop:"wikibase_item",titles:chunk.map(o=>"Category:"+o.name).join("|")});
@@ -212,12 +212,12 @@ async function folderWall(o){const out=[];
 // "title": the title with drawing-type words ("Grundriss", "elevation"...) removed (most others).
 const EQ="grundriss OR aufriss OR ansicht OR schnitt OR entwurf OR plattegrond OR bouwtekening OR doorsnede OR plan OR elevation OR section OR architectural OR architektur OR pianta OR ritning OR fasad";
 const EARCH=[
-  {k:"tub",dp:"Museum of Architecture at Berlin Institute of Technology",name:"Architekturmuseum TU Berlin",q:"*:*",key:"colon"},
-  {k:"arkdes",v:"2",dp:"Swedish Centre for Architecture and Design",name:"ArkDes, Swedish Centre for Architecture and Design",q:"*:*",key:"ark"},
-  {k:"albertina",dp:"The Albertina Museum",name:"Albertina, Vienna (architecture collection)",q:EQ,key:"title"},
-  {k:"labw",dp:"State Archives of Baden-Württemberg",name:"Landesarchiv Baden-Württemberg",q:EQ,key:"title"},
-  {k:"fotothek",dp:"Deutsche Fotothek",name:"Deutsche Fotothek",q:EQ,key:"title"},
-  {k:"rijks",dp:"Rijksmuseum",name:"Rijksmuseum",q:EQ,key:"title"}];
+  {k:"tub",v:"3",dp:"Museum of Architecture at Berlin Institute of Technology",name:"Architekturmuseum TU Berlin",q:"*:*",key:"colon"},
+  {k:"arkdes",v:"3",dp:"Swedish Centre for Architecture and Design",name:"ArkDes, Swedish Centre for Architecture and Design",q:"*:*",key:"ark"},
+  {k:"albertina",v:"3",dp:"The Albertina Museum",name:"Albertina, Vienna (architecture collection)",q:EQ,key:"title"},
+  {k:"labw",v:"3",dp:"State Archives of Baden-Württemberg",name:"Landesarchiv Baden-Württemberg",q:EQ,key:"title"},
+  {k:"fotothek",v:"3",dp:"Deutsche Fotothek",name:"Deutsche Fotothek",q:EQ,key:"title"},
+  {k:"rijks",v:"3",dp:"Rijksmuseum",name:"Rijksmuseum",q:EQ,key:"title"}];
 const ENOT=/^(skizzenbuch|reiseskizz|studien|studie\b|dekorationsstudien|ornament|ohne titel|unbekannt|sammlung|mappe|album|varia|gravvårdar|biografiskt|restaurering|arkitekttävling|inredning)/i;
 const EDT=/^(ritning(ar)?|plan(ritning)?|fasad(er)?|sektion|perspektiv|montage|situationsplan|detalj(er)?|tävling|förslag|skiss|grundri(ss|ß)e?|aufri(ss|ß)e?|ansicht(en)?|schnitt(e)?|querschnitt|längsschnitt|durchschnitt|entwurf|entwürfe|lageplan|details?|plattegrond(en)?|doorsneden?|gevels?|bouwtekening(en)?|tekening(en)?|elevations?|sections?|cross[- ]section|floor ?plans?|ground ?plans?|designs?|ideal design|idealtypische[rn]? entw(urf|ürfe)|perspective|sketch(es)?|skizzen?|drawings?|zeichnung(en)?|pianta|prospetto|sezione|planta|alzado|coupe|élévation|fa[çc]ade|front|rückseite|seitenansicht|vorderansicht|cut|architektur|architecture|ohne titel|untitled|okänd)$/i;
 const EDW=/(ritning|skiss|perspektiv|detalj|sketch|skizze|plan\b|planritning|fasad|sektion|grundri|aufri|ansicht|schnitt|entwurf|plattegrond|doorsnede|gevel|tekening|elevation|section|drawing|zeichnung|design|pianta|prospetto|bouw|riss\b)/i;
@@ -243,13 +243,13 @@ async function euroArchive(a,log){const recs=[];let cur="*",pg=0;
       recs.push({key,sheet:(drawn?"":"Foto · ")+sheet,c:cr.replace(/\s*\([^)]*\)\s*/g," ").replace(/^([^,]+), ([^,]+)$/,"$2 $1").trim(),yr:(String(((d.year||[])[0])||"").match(/\d{3,4}/)||[])[0]||"",img,rights,guid:String(d.guid||"").replace(/\?.*$/,"")})}}
   return recs}
 function euroProjects(a,recs){const by=new Map();for(const r of recs){const k=r.key.toLowerCase();if(!by.has(k))by.set(k,[]);by.get(k).push(r)}
-  const out=[];for(const [,l] of by){const seen=new Set(),u=l.filter(r=>!seen.has(r.img)&&seen.add(r.img));if(u.length<5)continue;
+  const out=[];for(const [,l] of by){const seen=new Set(),u=l.filter(r=>!seen.has(r.img)&&seen.add(r.img));if(u.length<1)continue;
     u.sort((x,y)=>x.sheet.localeCompare(y.sheet,"de",{numeric:true}));
     // Large projects: an even spread of 20 sheets across the set.
     // Drawings first: a project with many photographs still gets its drawings on the wall.
     const even=(l,n)=>l.length<=n?l:Array.from({length:n},(_,i)=>l[Math.floor(i*l.length/n)]);
     const dr=u.filter(r=>!/^Foto · /.test(r.sheet)),ph=u.filter(r=>/^Foto · /.test(r.sheet));
-    if(dr.length<5)continue;
+    if(dr.length<1)continue;
     const pick=even(dr,18).concat(even(ph,20-Math.min(dr.length,18))).sort((x,y)=>x.sheet.localeCompare(y.sheet,"de",{numeric:true}));
     const cnt={};for(const r of u)if(r.c)cnt[r.c]=(cnt[r.c]||0)+1;const author=Object.keys(cnt).sort((x,y)=>cnt[y]-cnt[x])[0]||"";
     const key=u[0].key.charAt(0).toUpperCase()+u[0].key.slice(1);
@@ -277,7 +277,7 @@ async function sweepCheck(ids,country){const cand=[];
 async function sweepWall(o){const r=await api({action:"query",list:"categorymembers",cmtitle:"Category:"+o.cat,cmlimit:"500",cmtype:"file|subcat",cmprop:"title"});
   const m=(r.query&&r.query.categorymembers)||[];const subs=m.filter(x=>x.ns===14&&SW_SUB.test(x.title)).map(x=>x.title).slice(0,4);
   const named=m.filter(x=>x.ns===6&&SW_DR.test(x.title)).map(x=>x.title);
-  if(named.length+(subs.length?5:0)<5)return null;
+  if(named.length+(subs.length?5:0)<1)return null;
   const out=[];
   for(const c of subs){for(const x of await files({generator:"categorymembers",gcmtitle:c,gcmtype:"file",gcmlimit:"60"},{draw:!/models/i.test(c),model:/models/i.test(c),score:5}))if(!x.art&&!out.some(y=>y.title===x.title))out.push(x);if(out.length>=30)break}
   for(let i=0;i<named.length&&out.length<30;i+=40){for(const x of await files({titles:named.slice(i,i+40).join("|")},{draw:true,score:4}))if(!x.art&&!out.some(y=>y.title===x.title))out.push(x)}
