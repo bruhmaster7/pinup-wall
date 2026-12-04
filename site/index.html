@@ -621,7 +621,7 @@ const blurb=d=>d?d.charAt(0).toUpperCase()+d.slice(1)+".":"";
 function apply(o){for(const a of o.arch){const k=a.k||E.slug(a.n);PW.k2q[k]=a.q;if(a.b)PW.built.add(k);const h=o.hero[a.q];
     // Built architects list every wall with its cover; the rest start with one card from their best-known building.
     // With a prebuilt index, only built walls with at least 5 drawings or models are listed.
-    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src&&(w.n||0)>=5).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,n:w.n||0,...(w.t?{k:tagText(w.t)}:{})})):(!PW.pre&&h)?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
+    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src&&(w.n||0)>=(/^s-small-/.test(k)?1:5)).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,n:w.n||0,...(w.t?{k:tagText(w.t)}:{})})):(!PW.pre&&h)?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
     if(!sheets.length)continue;PW.idx[k]={title:a.n,year:a.y,blurb:blurb(a.d),...(a.dn!=null?{dn:a.dn}:{}),sheets}}
   emit()}
 
@@ -908,7 +908,7 @@ function draw(){
   $("#newBtn").hidden=!(S.uid&&S.db&&S.canWrite!==false);
   const chip=$("#meChip");chip.hidden=!hasMe;if(hasMe)chip.innerHTML=avatar(S.uid,36);
   if(wallCtl){wallCtl.destroy();wallCtl=null}
-  const fn={student:vFeed,instagram:vIG,igpost:vIGPost,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
+  const fn={student:vFeed,instagram:vIG,igpost:vIGPost,small:vSmall,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
   const EX={feed:1,student:1,search:1,precedents:1,archive:1,instagram:1}[v.v];
   app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
@@ -967,7 +967,7 @@ function suggest(){if(!S.uid)return[];const f=myFollows(),mine=S.crits.get(S.uid
 /* ---------- explore: one tab for the feed, search, precedents and the archive ---------- */
 function exploreBar(v){const on=k=>k==="feed"?(v.v==="feed"):v.v===k;const q=S.q.trim();
   return `<div class="xbar"><div class="seg" role="group" aria-label="Show">${[["feed","All"],["student","Student work"],...(window.PWIG&&PWIG.length?[["instagram","From Instagram"]]:[]),["precedents","Precedents"],["archive","Archive"]].map(([k,l])=>`<button data-xsrc="${k}" aria-pressed="${!q&&on(k)}">${l}</button>`).join("")}</div>${q&&v.v==="search"?`<p class="mono mute" style="text-align:center;font-size:12px;margin:8px 0 0">[ searching everything · <button class="link" data-xsrc="feed">clear</button> ]</p>`:""}</div>`}
-function precStrip(){const as=[...S.precArch.values()].sort((a,b)=>(b.dn||0)-(a.dn||0)||String(a.title).localeCompare(String(b.title))).slice(0,10);if(as.length<3)return "";
+function precStrip(){const as=[...S.precArch.values()].filter(a=>!a.small).sort((a,b)=>(b.dn||0)-(a.dn||0)||String(a.title).localeCompare(String(b.title))).slice(0,10);if(as.length<3)return "";
   return `<section class="sec" style="margin-top:48px"><div class="sec-h"><h2>Precedents to draw from</h2><button class="link" data-xsrc="precedents">All precedents</button></div><div class="grid">${as.map(archCard).join("")}</div></section>`}
 const igHidden=()=>{let mine=[];try{mine=JSON.parse(localStorage.getItem("pw-ighide")||"[]")}catch(e){}return new Set((((window.PWADMIN||{}).igHidden)||[]).concat(mine))};
 const igCode=u=>(String(u).match(/instagram\.com\/(?:[^/]+\/)?(?:p|reel|tv)\/([A-Za-z0-9_-]+)/)||[])[1]||"";
@@ -1014,7 +1014,7 @@ function vFeed(){
   const recent=[];for(const [by,items] of S.crits)for(const k in items||{}){const c=items[k];if(!c||!c.text)continue;const [o,id]=k.split("|");const p=findProject(o,id);if(p)recent.push({...c,by,owner:o,p})}
   recent.sort((a,b)=>(b.ts||0)-(a.ts||0));
   const clear=S.isOwner&&[...S.profiles.values()].some(p=>p&&p.demo);
-  const tp=allProjects().concat(precList()).filter(p=>coverOf(p)),hh=new Map(tp.map(p=>[p,heat(p)+(isPA(p.owner)?0:.5)]));tp.sort((a,b)=>hh.get(b)-hh.get(a));
+  const tp=allProjects().concat(precList().filter(p=>!isSmall(p.owner))).filter(p=>coverOf(p)),hh=new Map(tp.map(p=>[p,heat(p)+(isPA(p.owner)?0:.5)]));tp.sort((a,b)=>hh.get(b)-hh.get(a));
   const strip=tp.slice(0,24).map(p=>({p,sh:(p.sheets||[])[num(p.cover,0)]||(p.sheets||[])[0]}));
   const row=(arr,rev)=>`<div class="track${rev?" rev":""}" style="--dur:${Math.max(40,arr.length*7)}s">${arr.concat(arr).map((t,n)=>`<button class="mq" ${n>=arr.length?'tabindex="-1" aria-hidden="true"':""} data-open="${esc(t.p.owner)}" data-pid="${esc(t.p.id)}" aria-label="${esc(t.p.title)} by ${esc(nameOf(t.p.owner))}"><img ${SRC(t.sh.src,330)} alt="" loading="lazy" style="aspect-ratio:${Math.max(.7,Math.min(1.8,num(t.sh.w,1)/num(t.sh.h,1))).toFixed(3)};object-fit:cover"><span class="mql">${esc(t.p.title)}<i>${esc(isPA(t.p.owner)?nameOf(t.p.owner):nameOf(t.p.owner))}</i></span></button>`).join("")}</div>`;
   const half=Math.ceil(strip.length/2),r1=strip.slice(0,half),r2=strip.slice(half).length>=2?strip.slice(half):strip.slice().reverse();
@@ -1098,7 +1098,7 @@ function rebuildPrec(){const arch=new Map();const sl=x=>String(x).toLowerCase().
       const nd=hung.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,np=hung.sheets.length-nd;
       const pid=sl(g),total=Math.max(hung.sheets.length,...list.map(x=>x.n||0));projects.set(pid,{id:pid,total,title:g,kind:"Precedent",discipline:"Architecture",year:yr,school:place||(b.title||""),blurb:`By ${b.title}. ${nd?`${nd} drawing${nd===1?"":"s"}`:""}${nd&&np?" and ":""}${np?`${np} photograph${np===1?"":"s"}`:""} from open archives, each credited below.`,created:num(b.created,0)-(n++),cover:ci,wall:hung.wall,sheets:hung.sheets})}
     if(projects.size)arch.set(uid,{id:uid,key:id,title:b.title,year:b.year,blurb:b.blurb,projects,dn:Math.max(num(pd.dn,0),[...projects.values()].reduce((t,p)=>t+p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,0))})}
-  S.precArch=arch;S.prec=new Map()}
+  for(const a of arch.values())a.small=/^s-small-/.test(a.key);S.precArch=arch;S.prec=new Map()}
 async function importPrecedents(pl){if(!S.isOwner||!S.assets||!S.db){toast("Only the site owner can add precedent drawings.");return}
   const list=(Array.isArray(pl.items)?pl.items:[]).slice(0,600),by=new Map(),meta=new Map();let n=0,skip=0,dup=0;
   const have=new Set();for(const d of S.precdraw.values())for(const x of d.sheets||[])if(x&&x.credit&&x.credit.source)have.add(x.credit.source);for(const b of S.precBase.values())for(const x of b.sheets||[])if(x&&x.credit&&x.credit.source)have.add(x.credit.source);
@@ -1135,10 +1135,16 @@ const archCard=a=>{const ps=[...a.projects.values()],c=ps.map(p=>coverOf(p)).fin
   return `<div class="card"><button class="open" data-prof="${esc(a.id)}" aria-label="${esc(a.title)} precedents"><span class="poster" style="aspect-ratio:.8">${c?`<img class="pcov" ${SRC(c,500)} alt="" loading="lazy">`:""}</span><span class="ttl">${esc(a.title)}</span><span class="by"><span>${esc(a.year||"")} · ${ps.length} building${ps.length===1?"":"s"}${nd?` · ${nd} drawings`:""}</span></span></button></div>`};
 const nDraw=p=>(p.sheets||[]).filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length;
 const isDrawCover=p=>/^(Drawing|Model)/.test(String(((p.sheets||[])[num(p.cover,0)]||{}).s||""));
-function precProjects(){const out=[];for(const a of S.precArch.values())for(const p of a.projects.values())out.push({...p,owner:a.id,_r:(a.dn||0)});
+// Small sets (1 to 4 drawings) stay out of the main lists; they have their own page and still turn up in search.
+const isSmall=u=>!!((archOf(u)||{}).small);
+function smallProjects(){const out=[];for(const a of S.precArch.values())if(a.small)for(const p of a.projects.values())out.push({...p,owner:a.id});return out.filter(p=>coverOf(p)).sort((x,y)=>(nDraw(y)-nDraw(x))||String(x.title).localeCompare(String(y.title)))}
+function vSmall(){const ps=smallProjects(),lim=S.lim||60;
+  return `<div class="head"><div class="mono mute">[ Precedents · Small sets ]</div><h1 class="doto">Small sets</h1><p class="lede">Buildings with only 1 to 4 drawings in the open archives: single plans, a lone section, an elevation or two. Kept apart from the main walls, and still found by search.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="precedents">Back to precedents</button></div></div>
+  ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading small sets…</div>`}`}
+function precProjects(){const out=[];for(const a of S.precArch.values())if(!a.small)for(const p of a.projects.values())out.push({...p,owner:a.id,_r:(a.dn||0)});
   return out.filter(p=>coverOf(p)).sort((x,y)=>(isDrawCover(y)-isDrawCover(x))||(Math.min(y._r,60)-Math.min(x._r,60))||(nDraw(y)-nDraw(x))||String(x.title).localeCompare(String(y.title)))}
 function vPrecedents(){const ps=precProjects(),lim=S.lim||60;
-  return `<div class="head"><div class="mono mute">[ Precedents ]</div><h1 class="doto">Precedents</h1><p class="lede">${ps.length.toLocaleString()} buildings, each pinned as a wall of plans, sections and elevations from open archives, with every image credited. More arrive as ${S.precArch.size.toLocaleString()} architects are worked through. Want more? Use <button class="link" type="button" data-act="finder">the finder</button>.</p></div>
+  return `<div class="head"><div class="mono mute">[ Precedents ]</div><h1 class="doto">Precedents</h1><p class="lede">${ps.length.toLocaleString()} buildings, each pinned as a wall of plans, sections and elevations from open archives, with every image credited. More arrive as ${S.precArch.size.toLocaleString()} architects are worked through. Want more? Use <button class="link" type="button" data-act="finder">the finder</button>.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="small">Small sets (1–4 drawings)</button></div></div>
   ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading precedents…</div>`}`}
 function vPrecArch(uid){const a=archOf(uid);if(a&&window.pwLive)setTimeout(()=>pwLive.open(a.key),0);if(!a)return `<div class="empty">Loading precedents…</div>`;const nD=p=>p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length;const ps=[...a.projects.values()].sort((x,y)=>nD(y)-nD(x)||(y.created||0)-(x.created||0));
   return `<div class="head"><div><div class="mono mute">[ Precedents · ${esc(a.year||"")} ]</div><h1 class="doto">${esc(a.title)}</h1><p class="lede">${esc(a.blurb||"")}</p>
