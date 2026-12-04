@@ -785,6 +785,12 @@ const followers=uid=>[...S.follows].filter(([by,ids])=>by!==uid&&Array.isArray(i
 const myFollows=()=>S.follows.get(S.uid)||[];
 const pinsHtml=v=>"";const pinsHtmlOld=v=>{let s="";for(let i=1;i<=5;i++)s+=`<b class="${v>=i?"on":v>=i-.5?"half":""}"></b>`;return `<span class="pins" aria-label="${v?fmt(v)+" of 5 pins":"No ratings"}">${s}</span>`};
 // Ask the archive for a copy near the size it is shown at (they are often 3-4 times bigger). If that copy fails, fall back to the original.
+// MD5, for Europeana's thumbnail addresses (they are named by the MD5 of the original image's address).
+const md5=s=>{const K=[...Array(64)].map((_,i)=>Math.floor(Math.abs(Math.sin(i+1))*2**32)>>>0),R=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21];
+  const b=new TextEncoder().encode(s),l=b.length,n=((l+8>>6)+1)*16,w=new Uint32Array(n);for(let i=0;i<l;i++)w[i>>2]|=b[i]<<(i%4*8);w[l>>2]|=0x80<<(l%4*8);w[n-2]=l*8;
+  let a0=0x67452301,b0=0xefcdab89,c0=0x98badcfe,d0=0x10325476;for(let o=0;o<n;o+=16){let A=a0,B=b0,C=c0,D=d0;for(let i=0;i<64;i++){let F,g;if(i<16){F=(B&C)|(~B&D);g=i}else if(i<32){F=(D&B)|(~D&C);g=(5*i+1)%16}else if(i<48){F=B^C^D;g=(3*i+5)%16}else{F=C^(B|~D);g=7*i%16}
+    const r=R[(i>>4)*4+i%4];F=(F+A+K[i]+w[o+g])>>>0;A=D;D=C;C=B;B=(B+((F<<r)|(F>>>(32-r))))>>>0}a0=(a0+A)>>>0;b0=(b0+B)>>>0;c0=(c0+C)>>>0;d0=(d0+D)>>>0}
+  return [a0,b0,c0,d0].map(x=>[0,1,2,3].map(i=>((x>>>(i*8))&255).toString(16).padStart(2,"0")).join("")).join("")};
 const SZW=[120,250,330,500,960,1280];
 const sz=(u,w)=>{try{if(!u||/^(data|blob):/.test(u))return u;const x=new URL(u,location.href),h=x.hostname;
   if(/(^|\.)wikimedia\.org$/.test(h)){const W=SZW.find(n=>n>=w)||1280;
@@ -794,6 +800,8 @@ const sz=(u,w)=>{try{if(!u||/^(data|blob):/.test(u))return u;const x=new URL(u,l
     if(m){const f=m[3],e=f.split(".").pop().toLowerCase();const nm=/^tiff?$/.test(e)?`lossy-page1-${W}px-${f}.jpg`:e==="pdf"?`page1-${W}px-${f}.jpg`:e==="svg"?`${W}px-${f}.png`:`${W}px-${f}`;
       x.pathname=`/wikipedia/commons/thumb/${m[1]}/${m[2]}/${f}/${nm}`;x.search="";return x.href}}
   if(h==="mm.dimu.org"){x.searchParams.set("dimension",w+"x"+w);return x.href}
+  // Archives that came through Europeana and have no small copies of their own: Europeana's 400 px thumbnail.
+  if(w<=960&&/(tu-berlin\.de|albertina\.at|landesarchiv-bw\.de)$/.test(h))return "https://api.europeana.eu/thumbnail/v3/400/"+md5(u);
   if(/(ggpht|googleusercontent)\.com$/.test(h))return u.replace(/=[a-z]\d[^/]*$/i,"")+"=s"+w;
 }catch(e){}return u};
 const SRC=(u,w)=>{const t=sz(u,w);return t===u?`src="${esc(u)}"`:`src="${esc(t)}" data-o="${esc(u)}" onerror="this.onerror=null;this.src=this.dataset.o"`};
