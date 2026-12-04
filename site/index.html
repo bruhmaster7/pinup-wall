@@ -823,7 +823,9 @@ async function resolveNames(){if(!S.user||nameBusy)return;const ids=new Set([...
   nameBusy=true;try{const ps=await S.user.profiles([...ids]);let ch=false;for(const id in ps){const n=ps[id].name||"";if(!S.names[id]||S.names[id].name!==n){ch=true}S.names[id]={name:n}}if(ch)render()}catch(e){}nameBusy=false}
 
 /* ---------- navigation ---------- */
-function go(v){if(wallCtl&&wallCtl.dirty&&!confirmLeave())return;S.view=v;render();scrollTo({top:0})}
+// Each page change is a browser history entry, so the back and forward arrows move between pages.
+const urlFor=v=>{try{if(v.v==="project"&&v.uid!=="sample")return "#p-"+hk(v.uid+"|"+v.id);if(v.v==="profile"&&v.uid&&S.precArch&&S.precArch.has(v.uid))return "#p-"+hk(v.uid)}catch(e){}return location.pathname+location.search};
+function go(v){if(wallCtl&&wallCtl.dirty&&!confirmLeave())return;S.view=v;try{history.pushState({pw:v,q:S.q||""},"",urlFor(v))}catch(e){}render();scrollTo({top:0})}
 function confirmLeave(){return true}
 document.querySelectorAll("[data-go]").forEach(b=>b.onclick=async()=>{const g=b.dataset.go;if(g==="me"){if(await ensureProfile())go({v:"profile",uid:S.uid});else go({v:"editProfile"})}else go({v:g})});
 $("#home").onclick=()=>go({v:"feed"});
@@ -859,8 +861,13 @@ function fromHash(){const h=location.hash.slice(1);if(!h.startsWith("p-"))return
   for(const p of allProjects())if(hk(p.owner+"|"+p.id)===t){S.view={v:"project",uid:p.owner,id:p.id};return true}
   for(const a of S.precArch.values()){if(hk(a.id)===t){S.view={v:"profile",uid:a.id};return true}for(const c of a.projects.values())if(hk(a.id+"|"+c.id)===t){S.view={v:"project",uid:a.id,id:c.id};return true}}
   for(const c of S.archive.values())if(c&&c.id&&hk("archive|"+c.id)===t){S.view={v:"project",uid:"archive",id:c.id};return true}return false}
-addEventListener("hashchange",()=>{if(fromHash())render()});
-function syncHash(){const v=S.view;try{if(v.v==="project"&&v.uid!=="sample"){const h="#p-"+hk(v.uid+"|"+v.id);if(location.hash!==h)history.replaceState(null,"",h)}else if(S.ready&&location.hash.startsWith("#p-"))history.replaceState(null,"",location.pathname+location.search)}catch(e){}}
+addEventListener("hashchange",()=>{if(history.state&&history.state.pw)return;if(fromHash())render()});
+addEventListener("popstate",e=>{const st=e.state&&e.state.pw;
+  if(wallCtl&&wallCtl.dirty&&!confirmLeave()){try{history.pushState({pw:S.view,q:S.q||""},"",urlFor(S.view))}catch(x){}return}
+  if(st){S.view=st;if(typeof e.state.q==="string"){S.q=e.state.q;const qi=document.getElementById("q");if(qi)qi.value=S.q}}
+  else if(!fromHash())S.view={v:"feed"};
+  render();scrollTo({top:0})});
+function syncHash(){const v=S.view;try{const st={pw:v,q:S.q||""};if(v.v==="project"&&v.uid!=="sample"){const h="#p-"+hk(v.uid+"|"+v.id);history.replaceState(st,"",location.hash!==h?h:location.href)}else if(S.ready&&location.hash.startsWith("#p-")&&!(v.v==="profile"&&location.hash==="#p-"+hk(v.uid)))history.replaceState(st,"",location.pathname+location.search);else history.replaceState(st,"",location.href)}catch(e){}}
 
 /* ---------- render ---------- */
 let wallCtl=null,raf=0;
