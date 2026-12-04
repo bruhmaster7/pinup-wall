@@ -197,6 +197,14 @@ body.dragging::after{content:"Drop sheets to pin a project";position:fixed;inset
 .sh-row{display:grid;grid-template-columns:72px minmax(0,1fr) 150px 70px 70px 44px;gap:8px;align-items:center;padding:10px;background:var(--field);border-radius:14px}
 .sh-row img{width:72px;height:54px;object-fit:cover;background:var(--wall);border-radius:8px}
 .sh-row .i{background:var(--card)}
+.sh-row .mv{min-width:44px;min-height:36px;padding:0 10px}.sh-row .mv[disabled]{opacity:.35;cursor:default}
+.pv{margin-top:18px;display:grid;gap:10px}
+.pvbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
+.pvwall .sheet{position:absolute}
+.pvwall .sheet:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.pvwall .rz{position:absolute;right:-7px;bottom:-7px;width:16px;height:16px;border-radius:50%;background:var(--red);border:2px solid #fff;cursor:nwse-resize;z-index:3;box-shadow:0 1px 3px #0006;touch-action:none}
+.pvwall .sz-tag{position:absolute;left:0;bottom:-20px;font:700 11px 'Space Mono',monospace;color:var(--ink);background:var(--card);padding:1px 6px;border-radius:6px;white-space:nowrap;pointer-events:none;opacity:0}
+.pvwall .sheet:hover .sz-tag,.pvwall .sheet.drag .sz-tag,.pvwall .sheet:focus-visible .sz-tag{opacity:1}
 .pinrate{display:flex;gap:2px}
 .pinrate button{width:36px;height:44px;border:0;background:none;cursor:pointer;display:grid;place-items:center;padding:0}
 .pinrate button i{width:18px;height:18px;border-radius:50%;background:var(--soft)}
@@ -776,6 +784,19 @@ function stats(uid,id){const cs=critsFor(uid,id);const r=cs.filter(c=>c.rating>0
 const followers=uid=>[...S.follows].filter(([by,ids])=>by!==uid&&Array.isArray(ids)&&ids.includes(uid)).map(([by])=>by);
 const myFollows=()=>S.follows.get(S.uid)||[];
 const pinsHtml=v=>"";const pinsHtmlOld=v=>{let s="";for(let i=1;i<=5;i++)s+=`<b class="${v>=i?"on":v>=i-.5?"half":""}"></b>`;return `<span class="pins" aria-label="${v?fmt(v)+" of 5 pins":"No ratings"}">${s}</span>`};
+// Ask the archive for a copy near the size it is shown at (they are often 3-4 times bigger). If that copy fails, fall back to the original.
+const SZW=[120,250,330,500,960,1280];
+const sz=(u,w)=>{try{if(!u||/^(data|blob):/.test(u))return u;const x=new URL(u,location.href),h=x.hostname;
+  if(/(^|\.)wikimedia\.org$/.test(h)){const W=SZW.find(n=>n>=w)||1280;
+    if(/\/thumb\//.test(x.pathname)){x.pathname=x.pathname.replace(/\/([^/]*?)(\d+)px-([^/]+)$/,(m,a,n,b)=>"/"+a+Math.min(+n,W)+"px-"+b);return x.href}
+    if(/Special:FilePath/.test(x.pathname)){x.searchParams.set("width",String(W));return x.href}
+    const m=x.pathname.match(/^\/wikipedia\/commons\/([0-9a-f])\/([0-9a-f]{2})\/([^/]+)$/);
+    if(m){const f=m[3],e=f.split(".").pop().toLowerCase();const nm=/^tiff?$/.test(e)?`lossy-page1-${W}px-${f}.jpg`:e==="pdf"?`page1-${W}px-${f}.jpg`:e==="svg"?`${W}px-${f}.png`:`${W}px-${f}`;
+      x.pathname=`/wikipedia/commons/thumb/${m[1]}/${m[2]}/${f}/${nm}`;x.search="";return x.href}}
+  if(h==="mm.dimu.org"){x.searchParams.set("dimension",w+"x"+w);return x.href}
+  if(/(ggpht|googleusercontent)\.com$/.test(h))return u.replace(/=[a-z]\d[^/]*$/i,"")+"=s"+w;
+}catch(e){}return u};
+const SRC=(u,w)=>{const t=sz(u,w);return t===u?`src="${esc(u)}"`:`src="${esc(t)}" data-o="${esc(u)}" onerror="this.onerror=null;this.src=this.dataset.o"`};
 const coverOf=p=>{const sh=(p.sheets||[])[num(p.cover,0)]||(p.sheets||[])[0];return sh&&okSrc(sh.src)?sh.src:null};
 
 /* ---------- writes (one at a time per doc) ---------- */
@@ -813,7 +834,7 @@ function vFolder(v){const f=myFolders(v.uid).find(x=>x.id===v.fid);if(!f)return 
 function bindFolder(v){const r=$("#fRen");if(r)r.onsubmit=async e=>{e.preventDefault();const n=$("#fRenIn").value.trim().slice(0,40);if(!n)return;await saveFolders(myFolders().map(f=>f.id===v.fid?{...f,name:n}:f));toast("Renamed.")};
   const d=$("#fDel");if(d){let armed=false;d.onclick=async()=>{if(!armed){armed=true;d.textContent="Tap again to delete";d.classList.add("red");return}await saveFolders(myFolders().filter(f=>f.id!==v.fid));go({v:"profile",uid:S.uid})}}}
 const folderTile=(uid,f)=>{const cov=f.items.slice(0,4).map(k=>{const [o,id]=k.split("|");const p=findProject(o,id);return p?coverOf(p):null}).filter(Boolean);
-  return `<button class="ftile" data-folder="${esc(f.id)}" data-fuid="${esc(uid)}"><span class="fcol">${[0,1,2,3].map(i=>cov[i]?`<img src="${esc(cov[i])}" alt="" loading="lazy">`:`<span></span>`).join("")}</span><b>${esc(f.name)}</b><span class="mute">${f.items.length} project${f.items.length===1?"":"s"}</span></button>`};
+  return `<button class="ftile" data-folder="${esc(f.id)}" data-fuid="${esc(uid)}"><span class="fcol">${[0,1,2,3].map(i=>cov[i]?`<img ${SRC(cov[i],250)} alt="" loading="lazy">`:`<span></span>`).join("")}</span><b>${esc(f.name)}</b><span class="mute">${f.items.length} project${f.items.length===1?"":"s"}</span></button>`};
 const myCrits=()=>({...(S.crits.get(S.uid)||{})});
 const saveCrits=items=>write("crits/"+S.uid,{items});
 
@@ -899,12 +920,12 @@ const byDisc=ps=>ps.filter(p=>discOf(p)==="Architecture");
 const discTabs=ps=>"";const discTabsOld=ps=>{const n=d=>d==="All"?ps.length:ps.filter(p=>discOf(p)===d).length;
   return `<div class="disc" role="tablist" aria-label="Kind of work">${["All",...DISC].map(d=>`<button role="tab" data-disc="${d}" aria-selected="${S.disc===d}">${d==="All"?"All work":d}<sup>${n(d)}</sup></button>`).join("")}</div>`};
 const miniWall=p=>{const W=num(p.wall&&p.wall.w,150),H=num(p.wall&&p.wall.h,96),ss=(p.sheets||[]).filter(s=>okSrc(s.src)&&isFinite(s.x)&&isFinite(s.y)).slice(0,24);if(!ss.length)return "";
-  const pc=v=>(v*100).toFixed(2)+"%";return `<span class="mini" aria-hidden="true"><span class="mw" style="--ar:${(W/H).toFixed(4)}">${ss.map(s=>`<img data-src="${esc(s.src)}" alt=""${s.paper?' class="pp"':""} style="left:${pc(num(s.x,0)/W)};top:${pc(num(s.y,0)/H)};width:${pc(num(s.w,24)/W)};height:${pc(num(s.h,18)/H)}">`).join("")}</span></span>`};
+  const pc=v=>(v*100).toFixed(2)+"%";return `<span class="mini" aria-hidden="true"><span class="mw" style="--ar:${(W/H).toFixed(4)}">${ss.map(s=>`<img data-src="${esc(sz(s.src,250))}" alt=""${s.paper?' class="pp"':""} style="left:${pc(num(s.x,0)/W)};top:${pc(num(s.y,0)/H)};width:${pc(num(s.w,24)/W)};height:${pc(num(s.h,18)/H)}">`).join("")}</span></span>`};
 const projCard=(p,why)=>{const st=stats(p.owner,p.id),c=coverOf(p),cs=(p.sheets||[])[num(p.cover,0)]||(p.sheets||[])[0];
   const mw=miniWall(p),ar=cs?Math.max(.6,Math.min(1.7,num(cs.w,1)/num(cs.h,1))):1,arch=p.owner==="archive";
   const liked=!!((S.crits.get(S.uid)||{})[key(p.owner,p.id)]||{}).liked,canLike=S.uid&&S.db&&S.canWrite!==false&&p.owner!==S.uid&&p.owner!=="sample";
   return `<div class="card">${canLike?`<button class="heart" data-heart="${esc(p.owner)}" data-pid="${esc(p.id)}" aria-pressed="${liked}" aria-label="${liked?"Saved":"Save"} ${esc(p.title||"")}">${liked?"Saved":"Save"}</button>`:""}<button class="open" data-open="${esc(p.owner)}" data-pid="${esc(p.id)}" aria-label="${esc(p.title||"Untitled")}">
-   <span class="poster${mw?" has-wall":""}" style="aspect-ratio:${ar.toFixed(3)}">${mw}${c?`<img class="pcov" src="${esc(c)}" alt="" loading="lazy">`:`<span class="ph mono">[ ${arch?"Awaiting images":"No sheets"} ]</span>`}<i class="dot"></i>
+   <span class="poster${mw?" has-wall":""}" style="aspect-ratio:${ar.toFixed(3)}">${mw}${c?`<img class="pcov" ${SRC(c,500)} alt="" loading="lazy">`:`<span class="ph mono">[ ${arch?"Awaiting images":"No sheets"} ]</span>`}<i class="dot"></i>
    <span class="hov"><span>${p.total||(p.sheets||[]).length} ${"sheet"+((p.total||(p.sheets||[]).length)===1?"":"s")}</span>${st.likes?`<span>${st.likes} saved</span>`:""}</span></span>
    <span class="ttl">${esc(p.title||"Untitled")}${isDemo(p)?` <span class="tag">TEST</span>`:""}</span>
    <span class="by">${isPA(p.owner)?`${avatar(p.owner,20)}<span>${esc((archOf(p.owner)||{}).title||"")}${p.year?" · "+esc(p.year):""}</span>`:arch?`<span>${esc(p.year||"")} · public domain</span>`:`${avatar(p.owner,20)}<span>${esc(nameOf(p.owner))}${p.school?" · "+esc(p.school):""}</span>`}</span>
@@ -987,7 +1008,7 @@ function vFeed(){
   const clear=S.isOwner&&[...S.profiles.values()].some(p=>p&&p.demo);
   const tp=allProjects().concat(precList()).filter(p=>coverOf(p)),hh=new Map(tp.map(p=>[p,heat(p)+(isPA(p.owner)?0:.5)]));tp.sort((a,b)=>hh.get(b)-hh.get(a));
   const strip=tp.slice(0,24).map(p=>({p,sh:(p.sheets||[])[num(p.cover,0)]||(p.sheets||[])[0]}));
-  const row=(arr,rev)=>`<div class="track${rev?" rev":""}" style="--dur:${Math.max(40,arr.length*7)}s">${arr.concat(arr).map((t,n)=>`<button class="mq" ${n>=arr.length?'tabindex="-1" aria-hidden="true"':""} data-open="${esc(t.p.owner)}" data-pid="${esc(t.p.id)}" aria-label="${esc(t.p.title)} by ${esc(nameOf(t.p.owner))}"><img src="${esc(t.sh.src)}" alt="" loading="lazy" style="aspect-ratio:${Math.max(.7,Math.min(1.8,num(t.sh.w,1)/num(t.sh.h,1))).toFixed(3)};object-fit:cover"><span class="mql">${esc(t.p.title)}<i>${esc(isPA(t.p.owner)?nameOf(t.p.owner):nameOf(t.p.owner))}</i></span></button>`).join("")}</div>`;
+  const row=(arr,rev)=>`<div class="track${rev?" rev":""}" style="--dur:${Math.max(40,arr.length*7)}s">${arr.concat(arr).map((t,n)=>`<button class="mq" ${n>=arr.length?'tabindex="-1" aria-hidden="true"':""} data-open="${esc(t.p.owner)}" data-pid="${esc(t.p.id)}" aria-label="${esc(t.p.title)} by ${esc(nameOf(t.p.owner))}"><img ${SRC(t.sh.src,330)} alt="" loading="lazy" style="aspect-ratio:${Math.max(.7,Math.min(1.8,num(t.sh.w,1)/num(t.sh.h,1))).toFixed(3)};object-fit:cover"><span class="mql">${esc(t.p.title)}<i>${esc(isPA(t.p.owner)?nameOf(t.p.owner):nameOf(t.p.owner))}</i></span></button>`).join("")}</div>`;
   const half=Math.ceil(strip.length/2),r1=strip.slice(0,half),r2=strip.slice(half).length>=2?strip.slice(half):strip.slice().reverse();
   const mq=strip.length>=3?`<div class="marquee" aria-label="Trending projects">${row(r1,false)}${row(r2,true)}</div>`:"";
   return `<section class="hero">${mq}<div class="head hero-head"><div class="mono mute">[ PINUP.WALL ]</div><h1 class="doto">Every pin-up, logged.</h1><p class="lede">Architecture pin-ups from studios everywhere. Drop your sheets to pin a project, save what inspires you, follow the walls you want to see next.</p></div></section>${exploreBar(S.view)}
@@ -1044,7 +1065,7 @@ function vSearch(){
    ${ppl.length?`<section class="sec"><h2>People</h2><div class="people">${ppl.map(x=>`<button class="person" data-prof="${esc(x.uid)}">${avatar(x.uid,64)}<b>${esc(nameOf(x.uid))}</b><span class="mute" style="font-size:13px">${esc((S.profiles.get(x.uid)||{}).school||"")}</span></button>`).join("")}</div></section>`:""}
    ${shown.length?`<section class="sec"><h2>Projects and collections</h2><div class="grid">${shown.map(p=>projCard(p,why(p))).join("")}</div></section>`
    :`<div class="empty">Nothing matches “${esc(q)}” yet. Try a broader word, or one of the ideas above.</div>`}`}
-const tileHtml=t=>`<button class="tile" data-tile="${esc(t.p.owner)}" data-pid="${esc(t.p.id)}" data-i="${t.i}"><img src="${esc(t.sh.src)}" alt="" loading="lazy" style="aspect-ratio:${(num(t.sh.w,1)/num(t.sh.h,1)).toFixed(3)}"><span>${esc(t.sh.t||"Sheet")} · ${esc(t.p.title)}</span></button>`;
+const tileHtml=t=>`<button class="tile" data-tile="${esc(t.p.owner)}" data-pid="${esc(t.p.id)}" data-i="${t.i}"><img ${SRC(t.sh.src,330)} alt="" loading="lazy" style="aspect-ratio:${(num(t.sh.w,1)/num(t.sh.h,1)).toFixed(3)}"><span>${esc(t.sh.t||"Sheet")} · ${esc(t.p.title)}</span></button>`;
 
 const PAPER={E:[48,36],D:[36,24],C:[24,18],B:[17,11]};
 function pinPack(list){const area=list.reduce((t,s)=>t+s.w*s.h,0);let W=Math.max(60,Math.ceil(Math.sqrt(area*1.7)/6)*6);
@@ -1103,7 +1124,7 @@ function vFinder(){const href="javascript:"+encodeURIComponent(FINDER);
    <p>Only you see this. A second bookmark that fills the Precedents section in bulk: give it a list of architects and it finds their best-documented buildings on Wikidata, then several freely licensed drawings and photographs of each on Wikimedia Commons. It runs in one browser tab. Nothing is downloaded, installed or written to your computer; closing the tab discards it all.</p>
    <p>Drag <a class="btn red mono" id="bmk2" href="${esc("javascript:"+encodeURIComponent(BUILDER))}">pinup builder</a> to your bookmarks bar, or <button class="link" id="cpB2" type="button">copy its code</button>. Open any Commons page, click it, choose how many buildings, drawings and photos you want, and press Start. Batches appear as it goes: copy each one, then paste it here. Images already on the site are skipped, and each architect page has a button to remove what was imported.</p></div>`:""}`}
 const archCard=a=>{const ps=[...a.projects.values()],c=ps.map(p=>coverOf(p)).find(Boolean),nd=ps.reduce((t,p)=>t+p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,0);
-  return `<div class="card"><button class="open" data-prof="${esc(a.id)}" aria-label="${esc(a.title)} precedents"><span class="poster" style="aspect-ratio:.8">${c?`<img class="pcov" src="${esc(c)}" alt="" loading="lazy">`:""}</span><span class="ttl">${esc(a.title)}</span><span class="by"><span>${esc(a.year||"")} · ${ps.length} building${ps.length===1?"":"s"}${nd?` · ${nd} drawings`:""}</span></span></button></div>`};
+  return `<div class="card"><button class="open" data-prof="${esc(a.id)}" aria-label="${esc(a.title)} precedents"><span class="poster" style="aspect-ratio:.8">${c?`<img class="pcov" ${SRC(c,500)} alt="" loading="lazy">`:""}</span><span class="ttl">${esc(a.title)}</span><span class="by"><span>${esc(a.year||"")} · ${ps.length} building${ps.length===1?"":"s"}${nd?` · ${nd} drawings`:""}</span></span></button></div>`};
 const nDraw=p=>(p.sheets||[]).filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length;
 const isDrawCover=p=>/^(Drawing|Model)/.test(String(((p.sheets||[])[num(p.cover,0)]||{}).s||""));
 function precProjects(){const out=[];for(const a of S.precArch.values())for(const p of a.projects.values())out.push({...p,owner:a.id,_r:(a.dn||0)});
@@ -1130,7 +1151,7 @@ function vPeople(){
   return `<div class="head"><div class="mono mute">[ People ]</div><h1 class="doto">Who's pinning</h1></div>
   ${ids.length?`<div class="people">${ids.map(uid=>{const p=S.profiles.get(uid),list=(S.projects.get(uid)||[]),f=followers(uid).length;const th=list.map(coverOf).filter(Boolean).slice(0,3);
     return `<button class="person" data-prof="${esc(uid)}">${avatar(uid,88)}<b>${esc(nameOf(uid))}${uid===S.uid?" (you)":""}${isDemoUser(uid)?` <span class="tag">TEST</span>`:""}</b><span class="mute" style="font-size:13px">${esc(p.school||"")}</span><span class="mono mute">${list.length} project${list.length===1?"":"s"} · ${f} follower${f===1?"":"s"}</span>
-     <span class="thumbs">${[0,1,2].map(i=>th[i]?`<img src="${esc(th[i])}" alt="" loading="lazy">`:`<i></i>`).join("")}</span></button>`}).join("")}</div>`:`<div class="empty">No profiles yet.</div>`}`}
+     <span class="thumbs">${[0,1,2].map(i=>th[i]?`<img ${SRC(th[i],250)} alt="" loading="lazy">`:`<i></i>`).join("")}</span></button>`}).join("")}</div>`:`<div class="empty">No profiles yet.</div>`}`}
 
 function vProfile(v){if(isPA(v.uid))return vPrecArch(v.uid);
   const uid=v.uid,p=S.profiles.get(uid);if(!p)return `<div class="empty mono">[ This profile isn't here. ]</div>`;
@@ -1217,7 +1238,11 @@ function vEditProject(v){
       <input class="i wh" aria-label="Sheet ${i+1} width, inches" data-sf="w" data-i="${i}" inputmode="decimal" value="${fmt(s.w)}"><input class="i wh" aria-label="Sheet ${i+1} height, inches" data-sf="h" data-i="${i}" inputmode="decimal" value="${fmt(s.h)}">
       <button type="button" class="btn" aria-label="Remove sheet ${i+1}" data-rm="${i}">×</button>
       <input class="i" aria-label="Sheet ${i+1} scale" data-sf="s" data-i="${i}" value="${esc(s.s||"")}" placeholder="${L.scale}" style="grid-column:2/3">
-      <label class="mono" style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="radio" name="cover" data-cover="${i}" ${num(d.cover,0)===i?"checked":""}> Cover</label></div>`).join("")}</div>
+      <span style="display:flex;gap:6px;align-items:center;grid-column:3/-1;justify-content:flex-end;flex-wrap:wrap"><button type="button" class="btn mv" data-mv="${i}" data-dir="-1" aria-label="Move sheet ${i+1} earlier" ${i===0?"disabled":""}>↑</button><button type="button" class="btn mv" data-mv="${i}" data-dir="1" aria-label="Move sheet ${i+1} later" ${i===d.sheets.length-1?"disabled":""}>↓</button>
+      <label class="mono" style="display:flex;gap:6px;align-items:center;font-size:12px"><input type="radio" name="cover" data-cover="${i}" ${num(d.cover,0)===i?"checked":""}> Cover</label></span></div>`).join("")}</div>
+    ${d.sheets.some(x=>okSrc(x.src))?`<section class="pv" aria-label="Wall preview"><div class="pvbar"><b class="mono">Preview your wall</b><span class="mono mute">Drag a sheet to move it · drag its red corner to resize · arrow keys nudge, + and − resize</span>
+      <span style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn mono" id="pvSnap" aria-pressed="true">Snap: on</button><button type="button" class="btn mono" id="pvTidy">Tidy into rows</button></span></div>
+      <div class="wall arr pvwall" id="pvWall" tabindex="-1"></div><p class="mono mute" id="pvInfo" style="font-size:12px;margin:8px 0 0;text-align:center"></p></section>`:""}
     ${arch?drop:""}
    </fieldset>
    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn solid" type="submit">${arch?"Save collection":v.id?"Save":"Pin it"}</button><button class="btn mono" type="button" data-act="back">Cancel</button>${v.id?`<button class="btn mono" type="button" data-act="delProject" style="margin-left:auto">Delete project</button>`:""}</div></form>`}
@@ -1338,10 +1363,51 @@ async function addFiles(files){const d=draft;if(!d||!S.assets){toast("Uploading 
       catch(e){toast(e&&e.code==="too_large"?"That file is over 20 MB.":e&&e.code==="quota_or_state"?"Storage is full.":"An image didn't upload.")}}
   if(!d.title.trim()&&d.sheets.length){const t=String(d.sheets[0].t||"").replace(/[_-]+/g," ").replace(/\s+/g," ").trim();d.title=t.charAt(0).toUpperCase()+t.slice(1)}
   packSheets(d,start);if(msg)msg.textContent="";render()}
+// Live wall preview in the post maker: move sheets, resize them by the corner (keeping their proportions), tidy into rows.
+function mountPreview(el,d,onSize){
+  const live=()=>d.sheets.map((s,i)=>[s,i]).filter(([s])=>okSrc(s.src));
+  if(d.sheets.some(s=>!isFinite(s.x)||!isFinite(s.y)))packSheets(d,0);
+  let u=1,snap=true,z=5,drag=null;
+  const fitWall=()=>{const b=Math.max(...d.sheets.map(s=>num(s.y,0)+num(s.h,0)),0);d.wall.h=Math.max(96,Math.ceil(b+8));el.style.aspectRatio=d.wall.w+"/"+d.wall.h};
+  const draw=()=>{fitWall();el.innerHTML=live().map(([s,i])=>`<button type="button" class="sheet" data-i="${i}" aria-label="${esc(s.t||"Sheet "+(i+1))}, ${fmt(s.w)} by ${fmt(s.h)} inches. Arrow keys move it, plus and minus resize it."><img ${SRC(s.src,500)} alt="" draggable="false"><i class="rz" data-rz="${i}" aria-hidden="true"></i><span class="sz-tag">${fmt(s.w)} × ${fmt(s.h)} in</span></button>`).join("");layout()};
+  const place=i=>{const s=d.sheets[i],e=el.querySelector(`.sheet[data-i="${i}"]`);if(!e)return;e.style.left=s.x*u+"px";e.style.top=s.y*u+"px";e.style.width=s.w*u+"px";e.style.height=s.h*u+"px";const t=e.querySelector(".sz-tag");if(t)t.textContent=fmt(s.w)+" × "+fmt(s.h)+" in"};
+  const info=()=>{const n=$("#pvInfo");if(n)n.textContent=`Wall ${fmt(d.wall.w)} × ${fmt(d.wall.h)} in · ${live().length} sheets at true relative size`};
+  const layout=()=>{u=el.clientWidth/d.wall.w;el.style.setProperty("--u",u+"px");el.style.setProperty("--g",u*6+"px");el.style.setProperty("--p",48*u+"px");live().forEach(([,i])=>place(i));info()};
+  const ro=new ResizeObserver(layout);ro.observe(el);
+  const half=v=>Math.round(v*2)/2;
+  const snapPos=(i,x,y)=>{const s=d.sheets[i];x=Math.max(0,Math.min(d.wall.w-s.w,x));y=Math.max(0,y);if(!snap)return[half(x),half(y)];
+    const th=8/u,xs=[0,d.wall.w/2,d.wall.w],ys=[0];live().forEach(([o,j])=>{if(j===i)return;xs.push(o.x,o.x+o.w/2,o.x+o.w,o.x+o.w+4);ys.push(o.y,o.y+o.h/2,o.y+o.h,o.y+o.h+4)});
+    let bx=null,by=null;for(const off of [0,s.w/2,s.w])for(const c of xs){const dd=Math.abs(x+off-c);if(dd<th&&(!bx||dd<bx.d))bx={d:dd,v:c-off}}
+    for(const off of [0,s.h/2,s.h])for(const c of ys){const dd=Math.abs(y+off-c);if(dd<th&&(!by||dd<by.d))by={d:dd,v:c-off}}
+    return[bx?bx.v:half(x),by?by.v:half(y)]};
+  const resize=(i,w)=>{const s=d.sheets[i],ar=s.h/s.w;w=Math.max(4,Math.min(120,d.wall.w-s.x,w));w=half(w);s.w=w;s.h=Math.round(w*ar*4)/4;place(i);onSize(i)};
+  el.onpointerdown=ev=>{if(ev.button>0)return;const rz=ev.target.closest(".rz"),e=ev.target.closest(".sheet");if(!e)return;const i=+e.dataset.i,s=d.sheets[i];
+    drag={i,e,rz:!!rz,sx:ev.clientX,sy:ev.clientY,ox:s.x,oy:s.y,ow:s.w,moved:false};e.setPointerCapture(ev.pointerId);ev.preventDefault();e.focus({preventScroll:true})};
+  el.onpointermove=ev=>{if(!drag)return;const dx=(ev.clientX-drag.sx)/u,dy=(ev.clientY-drag.sy)/u;if(!drag.moved&&Math.hypot(dx*u,dy*u)<3)return;
+    if(!drag.moved){drag.moved=true;drag.e.classList.add("drag");drag.e.style.zIndex=++z}
+    if(drag.rz){const s=d.sheets[drag.i];resize(drag.i,drag.ow+Math.max(dx,dy*s.w/s.h))}
+    else{const [x,y]=snapPos(drag.i,drag.ox+dx,drag.oy+dy);d.sheets[drag.i].x=x;d.sheets[drag.i].y=y;place(drag.i)}};
+  const end=()=>{if(!drag)return;drag.e.classList.remove("drag");const m=drag.moved;drag=null;if(m){fitWall();layout()}};
+  el.onpointerup=end;el.onpointercancel=end;
+  el.onkeydown=ev=>{const e=ev.target.closest(".sheet");if(!e)return;const i=+e.dataset.i,s=d.sheets[i];const st=ev.shiftKey?6:1;
+    const m={ArrowLeft:[-st,0],ArrowRight:[st,0],ArrowUp:[0,-st],ArrowDown:[0,st]}[ev.key];
+    if(m){ev.preventDefault();s.x=Math.max(0,Math.min(d.wall.w-s.w,s.x+m[0]));s.y=Math.max(0,s.y+m[1]);place(i);fitWall();layout();return}
+    if(ev.key==="+"||ev.key==="="){ev.preventDefault();resize(i,s.w*1.05+.5)}else if(ev.key==="-"||ev.key==="_"){ev.preventDefault();resize(i,s.w*.95-.5)}};
+  const sb=$("#pvSnap");if(sb)sb.onclick=()=>{snap=!snap;sb.setAttribute("aria-pressed",snap);sb.textContent="Snap: "+(snap?"on":"off")};
+  const tb=$("#pvTidy");if(tb)tb.onclick=()=>{packSheets(d,0);draw()};
+  draw();
+  return {redraw:draw,destroy(){ro.disconnect()}};
+}
+
 function bindProjectForm(v){
   const d=draft,f=$("#projForm");
   const sync=()=>{d.discipline="Architecture";d.title=$("#pjTitle").value;d.kind=$("#pjKind").value;d.year=$("#pjYear").value;d.school=$("#pjSchool").value;d.blurb=$("#pjBlurb").value};
-  f.querySelectorAll("[data-sf]").forEach(inp=>inp.oninput=()=>{const s=d.sheets[+inp.dataset.i],k=inp.dataset.sf;if(k==="w"||k==="h"){const n=num(inp.value,0);if(n>0&&n<=240)s[k]=n}else s[k]=inp.value.slice(0,80)});
+  const pvEl=$("#pvWall");let pv=null;
+  const onSize=i=>{const s=d.sheets[i];f.querySelectorAll(`[data-sf][data-i="${i}"]`).forEach(inp=>{if(inp.dataset.sf==="w")inp.value=fmt(s.w);if(inp.dataset.sf==="h")inp.value=fmt(s.h)});const sel=f.querySelector(`[data-preset="${i}"]`);if(sel)sel.value=PRESETS.some(([w,h])=>w===s.w&&h===s.h)?s.w+"x"+s.h:""};
+  if(pvEl){pv=mountPreview(pvEl,d,onSize);wallCtl={dirty:false,destroy(){pv.destroy()}}}
+  f.querySelectorAll("[data-sf]").forEach(inp=>inp.oninput=()=>{const s=d.sheets[+inp.dataset.i],k=inp.dataset.sf;if(k==="w"||k==="h"){const n=num(inp.value,0);if(n>0&&n<=240){s[k]=n;pv&&pv.redraw()}}else s[k]=inp.value.slice(0,80)});
+  f.querySelectorAll("[data-mv]").forEach(b=>b.onclick=()=>{sync();const i=+b.dataset.mv,j=i+(+b.dataset.dir);if(j<0||j>=d.sheets.length)return;
+    const a=d.sheets;[a[i],a[j]]=[a[j],a[i]];const c=num(d.cover,0);d.cover=c===i?j:c===j?i:c;render();const nb=document.querySelector(`[data-mv="${j}"][data-dir="${b.dataset.dir}"]`)||document.querySelector(`[data-mv="${j}"]`);if(nb)nb.focus()});
   f.querySelectorAll("[data-preset]").forEach(sel=>sel.onchange=()=>{if(!sel.value)return;const [w,h]=sel.value.split("x").map(Number);const s=d.sheets[+sel.dataset.preset];s.w=w;s.h=h;sync();render()});
   f.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{sync();d.sheets.splice(+b.dataset.rm,1);d.cover=0;render()});
   f.querySelectorAll("[data-cover]").forEach(r=>r.onchange=()=>{d.cover=+r.dataset.cover});
@@ -1383,7 +1449,7 @@ function mountWall(el,proj,{mine,onSave,fig}){
   if(fig){const fw=fig.h*(fig.kind==="photo"?fig.ar:FIGS[fig.kind].ar),pf=proj.fig||{};sheets.push({fig:true,w:fw,h:fig.h,x:num(pf.x,W-fw-3),y:num(pf.y,H-fig.h-1),t:"Scale figure"})}
   const orig=JSON.stringify(sheets);
   el.style.aspectRatio=W+"/"+H;
-  el.innerHTML=sheets.map((s,i)=>s.fig?`<button class="figure" data-i="${i}" data-fig="1" title="Scale figure, ${ftin(fig.h)}" aria-label="Scale figure, ${ftin(fig.h)} tall" style="color:var(--ink)">${figInner(fig)}</button>`:`<button class="sheet${s.paper?" paper":""}" data-i="${i}" style="--tilt:${(((i*7+3)%9)-4)*.11}deg" aria-label="${esc(s.t||"Sheet "+(i+1))}, ${fmt(s.w)} by ${fmt(s.h)} inches"><img src="${esc(s.src)}" alt="" loading="lazy"></button>`).join("");
+  el.innerHTML=sheets.map((s,i)=>s.fig?`<button class="figure" data-i="${i}" data-fig="1" title="Scale figure, ${ftin(fig.h)}" aria-label="Scale figure, ${ftin(fig.h)} tall" style="color:var(--ink)">${figInner(fig)}</button>`:`<button class="sheet${s.paper?" paper":""}" data-i="${i}" style="--tilt:${(((i*7+3)%9)-4)*.11}deg" aria-label="${esc(s.t||"Sheet "+(i+1))}, ${fmt(s.w)} by ${fmt(s.h)} inches"><img ${SRC(s.src,960)} alt="" loading="lazy"></button>`).join("");
   const els=[...el.querySelectorAll(".sheet,.figure")];
   const figEl=el.querySelector(".figure");const figOn=()=>figEl&&!figEl.hidden;
   const figBtn=$("#figBtn");if(!fig){if(figBtn)figBtn.hidden=true}else{const sf=()=>{figEl.hidden=!showFig;figBtn.setAttribute("aria-pressed",showFig);figBtn.textContent=showFig?"Figure: "+ftin(fig.h):"Figure: off"};sf();
@@ -1442,8 +1508,8 @@ const apply=a=>{big.classList.toggle("anim",!!a);big.style.transform=`translate(
 function fit(a){const pad=vw()<600?12:48;fitS=Math.min((vw()-pad*2)/LB.pw,(vh()-160)/LB.ph);v={s:fitS,x:(vw()-LB.pw*fitS)/2,y:(vh()-LB.ph*fitS)/2+8};apply(a)}
 function zoomAt(f,px,py,a){const ns=Math.max(fitS,Math.min(fitS*12,v.s*f));f=ns/v.s;v.x=px-(px-v.x)*f;v.y=py-(py-v.y)*f;v.s=ns;apply(a)}
 function show(i,from){const s=LB.list[i];LB.i=i;$("#lbT").textContent=s.t||"Sheet "+(i+1);$("#lbS").textContent=(s.credit?(s.s||""):`${fmt(s.w)} × ${fmt(s.h)} in${s.s?" · "+s.s:""}`)+` · ${i+1}/${LB.list.length}`;$("#lbC").innerHTML=s.credit?credHtml(s.credit):"";
-  LB.pw=1600;LB.ph=1600*s.h/s.w;big.style.width=LB.pw+"px";big.style.height=LB.ph+"px";big.alt=s.t||"";big.src=s.src;
-  const full=okSrc(s.full)?s.full:null;if(full&&full!==s.src){const im=new Image();im.onload=()=>{if(LB&&LB.i===i)big.src=full};im.src=full}
+  LB.pw=1600;LB.ph=1600*s.h/s.w;big.style.width=LB.pw+"px";big.style.height=LB.ph+"px";big.alt=s.t||"";big.src=sz(s.src,1280);
+  const full=okSrc(s.full)?s.full:s.src;if(full&&full!==sz(s.src,1280)){const im=new Image();im.onload=()=>{if(LB&&LB.i===i)big.src=full};im.src=full}
   if(from&&!matchMedia("(prefers-reduced-motion: reduce)").matches){const r=from.getBoundingClientRect();v={s:r.width/LB.pw,x:r.left,y:r.top};apply(false);big.getBoundingClientRect();fit(true)}else fit(false)}
 function openLb(p,i,from){lastF=from||document.activeElement;LB={list:(p.sheets||[]).filter(s=>okSrc(s.src)),i};lb.classList.add("open");document.body.style.overflow="hidden";show(i,from);$("#lbX").focus()}
 function closeLb(){lb.classList.remove("open");document.body.style.overflow="";LB=null;if(lastF&&lastF.focus)lastF.focus()}
