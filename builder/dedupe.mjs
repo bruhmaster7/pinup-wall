@@ -14,7 +14,7 @@ const pop = x => { let c = 0; while (x) { x &= x - 1n; c++; } return c; };
 class SigIndex {
   constructor() { this.bands = [new Map(), new Map(), new Map(), new Map()]; }
   find(sig) { if (!sig || sig.length !== 16) return null; const v = BigInt("0x" + sig);
-    for (let b = 0; b < 4; b++) { const l = this.bands[b].get(sig.slice(b * 4, b * 4 + 4)); if (l) for (const [s, owner] of l) if (pop(v ^ s) <= 4) return owner; }
+    for (let b = 0; b < 4; b++) { const l = this.bands[b].get(sig.slice(b * 4, b * 4 + 4)); if (l) for (const [s, owner] of l) if (pop(v ^ s) <= 3) return owner; }
     return null; }
   add(sig, owner) { if (!sig || sig.length !== 16) return; const v = BigInt("0x" + sig);
     for (let b = 0; b < 4; b++) { const k = sig.slice(b * 4, b * 4 + 4); const m = this.bands[b]; if (!m.has(k)) m.set(k, []); m.get(k).push([v, owner]); } }

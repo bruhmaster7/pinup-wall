@@ -153,6 +153,24 @@ await Promise.all([...Array(12)].map(async () => {
   while (gkeys.length) { const k = gkeys.pop(); const d = await pull("data/a/" + k + ".json"); if (d && d.walls) { groups.set(k, { ...d, k }); gc++; } }
 }));
 log(`Carried over ${gc} survey collections.`);
+// One-time repair (Dec 2026): the first fingerprints of the new tagger wrongly removed thousands of drawings as "repeats".
+// Put back every wall and drawing from the last deploy before that; the duplicate check then runs again with the fixed fingerprints.
+const RESTORE = "https://1b22dfd7.pinup-wall.pages.dev";
+if (!meta.restored1) {
+  const pullR = async p => { try { const r = await fetch(RESTORE + "/" + p); if (r.ok) return await r.json(); } catch (e) {} return null; };
+  const om = await pullR("data/survey/meta.json"); let rw = 0, rs = 0, read = 0;
+  if (om && om.groups && om.groups.length) { const ks = om.groups.slice();
+    await Promise.all([...Array(8)].map(async () => { while (ks.length) { const k = ks.pop(); const d = await pullR("data/a/" + k + ".json"); if (!d || !d.walls) continue; read++;
+      let g = groups.get(k); if (!g) { g = { ...d, k, walls: [] }; groups.set(k, g); }
+      const byName = new Map(g.walls.map(w => [w.g, w]));
+      for (const ow of d.walls) { const cw = byName.get(ow.g);
+        if (!cw) { g.walls.push(ow); rw++; continue; }
+        const now = new Set(cw.sheets.map(x => x.src)), old = new Set(ow.sheets.map(x => x.src)), miss = ow.sheets.filter(x => !now.has(x.src)).length;
+        if (miss) { cw.sheets = ow.sheets.concat(cw.sheets.filter(x => !old.has(x.src))); rs += miss; } } } }));
+    if (read >= om.groups.length * 0.9) { meta.restored1 = Date.now(); log(`Repair: put back ${rw} walls and ${rs} drawings removed by the faulty fingerprints.`); }
+    else log(`Repair: read only ${read} of ${om.groups.length} earlier collections; will finish next run.`); }
+  else log("Repair: the earlier copy could not be read; will try again next run.");
+}
 // Sheets already on architect walls are not repeated.
 const usedSrc = new Set();
 for (const f of await fs.readdir(OUT + "/a")) if (!f.startsWith("s-")) { try { const d = JSON.parse(await fs.readFile(OUT + "/a/" + f, "utf8")); for (const x of d.sheets || []) if (x.credit && x.credit.source) usedSrc.add(x.credit.source); } catch (e) {} }
@@ -238,7 +256,13 @@ async function writeSurvey() {
   for (const f of await fs.readdir(OUT + "/a")) if (!f.startsWith("s-")) { try { const d = JSON.parse(await fs.readFile(OUT + "/a/" + f, "utf8")); const by = new Map();
     for (const x of d.sheets || []) { if (!by.has(x.g)) by.set(x.g, []); by.get(x.g).push(x); } for (const [g, sheets] of by) archWalls.push({ k: f.replace(/\.json$/, ""), g, sheets }); } catch (e) {} }
   const { dedupe } = await import("./dedupe.mjs");
-  const rep = dedupe({ groups, archWalls, hidden: HIDDEN, sigOf: s => String(TAGS.get(s) || "").split("|")[1] || "" });
+  // Repeats are found by the pixel fingerprint only (the 4th field). A safety stop: if one pass would take out more
+  // than 300 images, something is wrong with the fingerprints, so nothing is removed and it is logged instead.
+  const trial = new Map([...groups].map(([k, g]) => [k, { ...g, walls: g.walls.map(w => ({ ...w, sheets: w.sheets.slice() })) }]));
+  let rep = dedupe({ groups: trial, archWalls, hidden: HIDDEN, sigOf: s => String(TAGS.get(s) || "").split("|")[3] || "" });
+  if (rep.sheets > 300) { log(`Duplicates: ${rep.sheets} repeats found in one pass, too many to trust; nothing removed.`);
+    rep = dedupe({ groups, archWalls, hidden: HIDDEN, sigOf: () => "" }); }
+  else for (const [k, g] of trial) groups.set(k, g);
   await fs.writeFile(`${OUT}/dedupe.json`, JSON.stringify(rep));
   if (rep.sheets || rep.walls || rep.merged.length) log(`Duplicates: ${rep.sheets} repeated images removed, ${rep.merged.length} walls merged, ${rep.walls} walls too small after that.`); }
 // Write collections (as architect-style docs) and the paged collection list.
@@ -308,7 +332,7 @@ if (TAG_MS > 0) {
         if (r.status === 429 || r.status === 503) { pause.set(h, Date.now() + 30e3 * (a + 1)); if (a === 2) throw new Error("HTTP " + r.status); continue; }
         if (!r.ok) throw new Error("HTTP " + r.status);
         const ct = (r.headers.get("content-type") || "").split(";")[0];
-        if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(ct)) throw new Error("not a readable image (" + (ct || "no type") + ")");
+        if (/tiff|svg/.test(ct) || !(/^image\//.test(ct) || /octet-stream|binary/.test(ct))) throw new Error("not a readable image (" + (ct || "no type") + ")");
         return await r.blob();
       } catch (e) { if (a === 2 || /^(HTTP|not a readable)/.test(e.message)) throw e; await sleep(3000 * (a + 1)); }
       finally { busy.set(h, busy.get(h) - 1); }
@@ -321,7 +345,7 @@ if (TAG_MS > 0) {
       while (queue.length && Date.now() < tEnd) {
         const src = queue.shift();
         try { const im = await T.RawImage.fromBlob(await getImg(src)); const a = await tagger.analyze(im, hintOf.get(src));
-          TAGS.set(src, a.tags.join(",") + "|" + a.sig + "|" + TAGV); FAIL.delete(src); n++;
+          TAGS.set(src, a.tags.join(",") + "|" + a.sig + "|" + TAGV + "|" + (a.dh || "")); FAIL.delete(src); n++;
           if (n % 500 === 0) { log(`${n} images tagged…`); maybeDeploy(); }
         } catch (e) { FAIL.set(src, (FAIL.get(src) || 0) + 1); bad++; const k = e.message.replace(/\(.*$/, "").slice(0, 40); why.set(k, (why.get(k) || 0) + 1);
           if (bad % 500 === 0) log(`${bad} images could not be tagged so far`); }
