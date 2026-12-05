@@ -335,13 +335,15 @@ if (TAG_MS > 0) {
           const nm = /^tiff?$/.test(ext) ? `lossy-page1-330px-${f}.jpg` : ext === "pdf" ? `page1-330px-${f}.jpg` : ext === "svg" ? `330px-${f}.png` : `330px-${f}`;
           u.pathname = `/wikipedia/commons/thumb/${m[1]}/${m[2]}/${f}/${nm}`; return u.href; } }
       if (h === "mm.dimu.org") { u.searchParams.set("dimension", "400x400"); return u.href; }
+      // IIIF image servers (German Digital Library and many museums): ask for at most 400 px.
+      if (/\/full\/[^/]+\/\d+\/(default|native|color|gray)\.(jpg|png|webp)$/.test(u.pathname)) { u.pathname = u.pathname.replace(/\/full\/[^/]+\/(\d+)\//, "/full/!400,400/$1/"); return u.href; }
       if (/(ggpht|googleusercontent)\.com$/.test(h)) return src.replace(/=[a-z]\d[^/]*$/i, "") + "=s400";
       // Archives that came through Europeana (TU Berlin and others) often refuse direct requests: use Europeana's thumbnail.
       if (/(tu-berlin\.de|albertina\.at|landesarchiv-bw\.de)$/.test(h)) return "https://api.europeana.eu/thumbnail/v3/400/" + createHash("md5").update(src).digest("hex");
     } catch (e) {} return src; };
   // Polite fetching: a few at a time per site, and a pause for that site when it says "too many requests".
   const busy = new Map(), pause = new Map(), sleep = ms => new Promise(r => setTimeout(r, ms));
-  const LIM = h => /wikimedia\.org$/.test(h) ? 2 : 3;
+  const LIM = h => /wikimedia\.org$/.test(h) ? 3 : /europeana\.eu$/.test(h) ? 8 : 4;
   async function getImg(src) {
     const u = small(src); let h = ""; try { h = new URL(u).hostname; } catch (e) {}
     for (let a = 0; a < 3; a++) {
@@ -350,7 +352,9 @@ if (TAG_MS > 0) {
       try {
         const r = await fetch(u, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(30e3) });
         if (r.status === 429 || r.status === 503) { pause.set(h, Date.now() + 30e3 * (a + 1)); if (a === 2) throw new Error("HTTP " + r.status); continue; }
-        if (!r.ok) throw new Error("HTTP " + r.status);
+        if (!r.ok) { if (u !== src && r.status >= 400 && r.status < 500) { const o = await fetch(src, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(30e3) }).catch(() => null);
+            const ct2 = o && o.ok ? (o.headers.get("content-type") || "").split(";")[0] : ""; if (/^image\/(jpeg|png|webp|gif)$/.test(ct2)) return await o.blob(); }
+          throw new Error("HTTP " + r.status); }
         const ct = (r.headers.get("content-type") || "").split(";")[0];
         if (/tiff|svg/.test(ct) || !(/^image\//.test(ct) || /octet-stream|binary/.test(ct))) throw new Error("not a readable image (" + (ct || "no type") + ")");
         return await r.blob();
@@ -361,7 +365,7 @@ if (TAG_MS > 0) {
   }
   try {
     const { T, tagger } = await getTagger(); let n = 0, bad = 0; const why = new Map();
-    await Promise.all([0, 1, 2, 3, 4, 5].map(async () => {
+    const tT = Date.now(); await Promise.all([...Array(12).keys()].map(async () => {
       while (queue.length && Date.now() < tEnd) {
         const src = queue.shift();
         try { const im = await T.RawImage.fromBlob(await getImg(src)); const a = await tagger.analyze(im, hintOf.get(src));
@@ -371,7 +375,7 @@ if (TAG_MS > 0) {
           if (bad % 500 === 0) log(`${bad} images could not be tagged so far`); }
       }
     }));
-    log(`Tagged ${n} images this run (${bad} could not be read: ${[...why].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, c]) => k + " " + c).join(", ")}).`);
+    log(`Tagged ${n} images this run, ${Math.round(n / Math.max(1, (Date.now() - tT) / 6e4))} a minute; ${queue.length} still waiting (${bad} could not be read: ${[...why].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, c]) => k + " " + c).join(", ")}).`);
   } catch (e) { log("Tagging skipped: " + e.message); }
   await writeSurvey();
 }
