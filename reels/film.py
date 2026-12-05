@@ -67,7 +67,12 @@ async def main():
             await pg.evaluate(f"(()=>{{const i=document.getElementById('q');i.value={q[:i]!r};}})()")
             for f in range(4): await shot(pg, enc)
         await pg.evaluate(f"(()=>{{const i=document.getElementById('q');i.dispatchEvent(new Event('input',{{bubbles:true}}))}})()"); await pg.wait_for_timeout(4000)
-        await warm(pg, 4000); await hold(pg, enc, .5); await scroll(pg, enc, 0, 2600, 3.6)
+        await warm(pg, 4000); await hold(pg, enc, .5); await scroll(pg, enc, 0, 1100, 3.0)
+        await pg.evaluate("window.scrollTo(0,1100)")
+        ok = await pg.evaluate("""(()=>{const h=innerHeight;const c=[...document.querySelectorAll('#app .card .open')].find(e=>{const r=e.getBoundingClientRect();return r.top>h*.15&&r.bottom<h*.9&&e.querySelector('img')&&e.querySelector('img').complete});if(c){c.id='__pick2';return true}return false})()""")
+        if ok and await tap(pg, enc, "#__pick2"):
+            await pg.wait_for_timeout(4000); await pg.evaluate("window.scrollTo(0,0)"); await pg.wait_for_timeout(1500)
+            await hold(pg, enc, 0.5); await scroll(pg, enc, 0, 420, 2.2); await hold(pg, enc, 0.5)
         if await pg.query_selector('[data-dt="plan"]'):
             await pg.evaluate("window.scrollTo(0,0)"); await pg.wait_for_timeout(300)
             if await tap(pg, enc, '[data-dt="plan"]'): await pg.wait_for_timeout(2500); await warm(pg, 2500); await hold(pg, enc, .4); await scroll(pg, enc, 0, 1500, 2.2)
