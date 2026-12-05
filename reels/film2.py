@@ -68,7 +68,8 @@ async def reel_precedents(cp, pg):
         await tap_then(r, '[data-dt="section"]', ["Filter by *drawing."], "[ plans · sections · elevations · photos ]"); await wait(pg, 2500); await warm(pg, 2000)
         await r.seg(3.6, ["Filter by *drawing."], "[ plans · sections · elevations · photos ]", act=scroller(pg, 0, 1400), wipe_in=False,
                     call={"text": "Sections only", "x": .3, "y": .3, "at": .2, "up": False})
-    if await pick(pg, "#app .card .open", "__p"):
+    await pg.evaluate("()=>{const b=document.querySelector('[data-dt=\"\"]');if(b)b.click()}"); await wait(pg, 2500); await pg.evaluate("window.scrollTo(0,0)"); await wait(pg, 800)
+    if await pick(pg, "#app .card .open", "__p", 0, 1):
         await tap_then(r, "#__p", ["Filter by *drawing."], None); await wait(pg, 4500); await pg.evaluate("window.scrollTo(0,0)"); await wait(pg, 1500)
         w = await frac(pg, "#wall") or {"x": .5, "y": .6}
         await r.seg(5.2, ["Every sheet at", "*true size."], "[ with a scale figure ]", zoom=lambda u: {"s": 1+.5*eio(u/.8), "fx": .5, "fy": w["y"]},
@@ -122,8 +123,11 @@ async def reel_video(cp, pg):
     if not await frac(pg, '[data-act="video"]'): r.close(); return
     await tap_then(r, '[data-act="video"]', ["Tap *Make video."], None, dur=1.2); await wait(pg, 7000)
     await pg.evaluate("()=>{const b=document.querySelector('[data-l=\"10\"]');if(b)b.click()}"); await wait(pg, 600)
+    await pg.evaluate("()=>{const real=performance.now.bind(performance);window.__fake=null;performance.now=()=>window.__fake==null?real():window.__fake}")
     async def play(f, n):
+        await pg.evaluate("f=>{window.__fake=1e6+f*1000/30}", f)
         if f == 0: await pg.evaluate("()=>{const b=document.getElementById('vPlay');if(b)b.click()}")
+        await wait(pg, 40)
     await r.seg(10.2, ["It pins up *itself."], "[ title · pin-up · close-ups · credits ]", act=play, wipe_in=False, zoom={"s": 1.25, "fx": .5, "fy": .3})
     await pg.evaluate("()=>{const b=document.querySelector('[data-f=\"square\"]');if(b)b.click()}"); await wait(pg, 800)
     await r.seg(5.0, ["Any *format."], "[ reel · square · wide ]", act=play, wipe_in=False, zoom={"s": 1.25, "fx": .5, "fy": .3})
@@ -139,7 +143,7 @@ async def reel_small(cp, pg):
     await go(pg, "precedents", 2500); await go(pg, "photosets", 5000); await warm(pg, 4000)
     print("photo cards:", await pg.evaluate("()=>document.querySelectorAll('#app .card').length"), await pg.evaluate("()=>(document.querySelector('#app h1')||{}).textContent"))
     if not await pg.evaluate("()=>document.querySelectorAll('#app .card').length"):
-        await go(pg, "small", 4000); await pg.evaluate("window.scrollTo(0,900)"); await wait(pg, 1200)
+        await go(pg, "precedents", 2500); await go(pg, "small", 4000); await pg.evaluate("window.scrollTo(0,900)"); await wait(pg, 1500)
     else: await r.seg(4.4, ["Photo *walls."], "[ tagged apart from the drawings ]", act=scroller(pg, 0, 3200))
     await pg.evaluate("window.scrollTo(0,600)"); await wait(pg, 600)
     if await pick(pg, "#app .card .open", "__s"):
