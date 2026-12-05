@@ -169,6 +169,7 @@ h2{font-size:clamp(20px,2vw,24px);margin:0 0 18px;font-family:'Space Grotesk',sa
 
 .wall.arr .sheet{cursor:grab}.wall.arr .sheet.drag{cursor:grabbing;box-shadow:0 2px 4px #0003,0 18px 34px #00000040}
 .figure{position:absolute;padding:0;border:0;background:none;cursor:default;z-index:5}
+.wall.solo{background:none;box-shadow:none;border:0;padding:0;--p:0px}.wall.solo::before,.wall.solo::after{display:none}.wall.solo .sheet{--tilt:0deg;box-shadow:0 18px 40px -18px #000a}
 .figure svg,.figure img{display:block;width:100%;height:100%;pointer-events:none;-webkit-user-drag:none}
 .wall.arr .figure{cursor:grab;outline:1px dashed var(--red);outline-offset:2px}.figure[hidden]{display:none}
 .guide{position:absolute;pointer-events:none;z-index:999;background:var(--red)}
@@ -1017,8 +1018,13 @@ function vFeed(){
   const recent=[];for(const [by,items] of S.crits)for(const k in items||{}){const c=items[k];if(!c||!c.text)continue;const [o,id]=k.split("|");const p=findProject(o,id);if(p)recent.push({...c,by,owner:o,p})}
   recent.sort((a,b)=>(b.ts||0)-(a.ts||0));
   const clear=S.isOwner&&[...S.profiles.values()].some(p=>p&&p.demo);
+  // Top strips: larger walls (students' and 5+ drawing precedents, by heat) alternate with small sets, which change each day.
   const tp=allProjects().concat(precList().filter(p=>!isSmall(p.owner))).filter(p=>coverOf(p)),hh=new Map(tp.map(p=>[p,heat(p)+(isPA(p.owner)?0:.5)]));tp.sort((a,b)=>hh.get(b)-hh.get(a));
-  const strip=tp.slice(0,24).map(p=>({p,sh:(p.sheets||[])[num(p.cover,0)]||(p.sheets||[])[0]}));
+  const day=Math.floor(Date.now()/864e5),rk=p=>{let h=day;for(const c of String(p.owner)+p.id)h=(h*31+c.charCodeAt(0))>>>0;return h};
+  const sm=precList().filter(p=>isSmall(p.owner)&&coverOf(p)).sort((a,b)=>rk(a)-rk(b)),seen=new Set(),smPick=[];
+  for(const p of sm){const src=String(p.owner).replace(/^pa:s-small-([a-z]+).*/,"$1");if(seen.has(src)&&smPick.length<6)continue;seen.add(src);smPick.push(p);if(smPick.length>=12)break}
+  const big=tp.slice(0,smPick.length?12:24),mix=[];for(let i=0;i<Math.max(big.length,smPick.length);i++){if(big[i])mix.push(big[i]);if(smPick[i])mix.push(smPick[i])}
+  const strip=mix.slice(0,24).map(p=>({p,sh:(p.sheets||[])[num(p.cover,0)]||(p.sheets||[])[0]}));
   const row=(arr,rev)=>`<div class="track${rev?" rev":""}" style="--dur:${Math.max(40,arr.length*7)}s">${arr.concat(arr).map((t,n)=>`<button class="mq" ${n>=arr.length?'tabindex="-1" aria-hidden="true"':""} data-open="${esc(t.p.owner)}" data-pid="${esc(t.p.id)}" aria-label="${esc(t.p.title)} by ${esc(nameOf(t.p.owner))}"><img ${SRC(t.sh.src,330)} alt="" loading="lazy" style="aspect-ratio:${Math.max(.7,Math.min(1.8,num(t.sh.w,1)/num(t.sh.h,1))).toFixed(3)};object-fit:cover"><span class="mql">${esc(t.p.title)}<i>${esc(isPA(t.p.owner)?nameOf(t.p.owner):nameOf(t.p.owner))}</i></span></button>`).join("")}</div>`;
   const half=Math.ceil(strip.length/2),r1=strip.slice(0,half),r2=strip.slice(half).length>=2?strip.slice(half):strip.slice().reverse();
   const mq=strip.length>=3?`<div class="marquee" aria-label="Trending projects">${row(r1,false)}${row(r2,true)}</div>`:"";
@@ -1483,6 +1489,10 @@ function bindProject(v){
 function mountWall(el,proj,{mine,onSave,fig}){
   let W=num(proj.wall&&proj.wall.w,150),H=num(proj.wall&&proj.wall.h,96);
   const sheets=(proj.sheets||[]).filter(s=>okSrc(s.src)).map(s=>({...s}));const nS=sheets.length;
+  // One sheet: no wall around it, the sheet itself fills the space (as large as the screen allows).
+  const solo=nS===1&&!mine;el.classList.toggle("solo",solo);el.style.width="";el.style.marginInline="";
+  if(solo){const s=sheets[0],ar=Math.max(.35,Math.min(3,num(s.w,1)/num(s.h,1)));W=100;H=Math.round(1e4/ar)/100;Object.assign(s,{x:0,y:0,w:W,h:H});fig=null;
+    el.style.width=`min(100%, calc(80vh * ${ar.toFixed(3)}))`;el.style.marginInline="auto"}
   // Sheets saved on top of one another (all at one spot): lay them out in rows instead.
   if(nS>1&&new Set(sheets.map(t=>num(t.x,0)+","+num(t.y,0))).size<=Math.ceil(nS/2)){const t={wall:{w:W,h:H},sheets};packSheets(t,0);H=Math.max(H,t.wall.h)}
   // The figure stands on the floor in clear space to the right of the sheets (the wall widens if it has to), unless the owner placed it.
