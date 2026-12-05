@@ -169,6 +169,7 @@ h2{font-size:clamp(20px,2vw,24px);margin:0 0 18px;font-family:'Space Grotesk',sa
 
 .wall.arr .sheet{cursor:grab}.wall.arr .sheet.drag{cursor:grabbing;box-shadow:0 2px 4px #0003,0 18px 34px #00000040}
 .figure{position:absolute;padding:0;border:0;background:none;cursor:default;z-index:5}
+.wall.solo{background:none;box-shadow:none;border:0;padding:0;--p:0px}.wall.solo::before,.wall.solo::after{display:none}.wall.solo .sheet{--tilt:0deg;box-shadow:0 18px 40px -18px #000a}
 .figure svg,.figure img{display:block;width:100%;height:100%;pointer-events:none;-webkit-user-drag:none}
 .wall.arr .figure{cursor:grab;outline:1px dashed var(--red);outline-offset:2px}.figure[hidden]{display:none}
 .guide{position:absolute;pointer-events:none;z-index:999;background:var(--red)}
@@ -231,6 +232,7 @@ mark{background:none;color:var(--ink);box-shadow:inset 0 -.45em 0 color-mix(in s
 .xbar{margin:18px auto 0;max-width:1200px;padding:0 16px}.iggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;align-items:start}
 .poster.igp{aspect-ratio:1;background:#fff}
 .poster.igp iframe{position:absolute;left:0;top:-54px;width:100%;height:calc(100% + 420px);border:0;pointer-events:none;background:#fff}
+.poster.igp .igwait{position:absolute;inset:0;display:grid;place-items:center;color:#999;font-size:12px;background:linear-gradient(135deg,#f6f5f1,#ebe9e2)}.poster.igp.on .igwait{display:none}
 .poster.igp .ig{position:absolute;bottom:10px;left:10px;background:#141414cc;color:#fff;border-radius:999px;padding:3px 9px;font:700 10px 'Space Mono',monospace;z-index:2}
 .igwall{background:var(--wall);border-radius:18px;padding:clamp(28px,5vw,64px) 16px;display:grid;place-items:center;margin:8px 0 0}
 .igsheet{position:relative;background:#fbfaf6;padding:16px 16px 10px;border-radius:2px;box-shadow:0 1px 0 rgba(0,0,0,.06),0 22px 44px -20px rgba(0,0,0,.55);transform:rotate(-.5deg);width:min(500px,100%)}
@@ -644,9 +646,18 @@ pre("data/ig/posts.json").then(d=>{if(d&&Array.isArray(d.posts)&&d.posts.length)
 async function igMore(){if(IG.busy||IG.next>=IG.pages)return;IG.busy=true;try{const d=await pre("data/ig/p"+(IG.next++)+".json");if(d&&d.posts){const have=new Set((window.PWIG||[]).map(p=>p.permalink));window.PWIG=(window.PWIG||[]).concat(d.posts.filter(p=>!have.has(p.permalink)));emit()}}finally{IG.busy=false}}
 // Survey collections (HABS/HAER, Commons drawing archives), listed in pages; more load as people browse.
 const SV={meta:null,next:0,busy:false};
-async function moreSurvey(){if(SV.busy)return;if(!SV.meta)SV.meta=await pre("data/survey/meta.json");if(!SV.meta||SV.next>=SV.meta.pages)return;
-  SV.busy=true;try{const p=await pre("data/survey/"+(SV.next++)+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}finally{SV.busy=false}}
-window.pwLive.more=v=>v==="instagram"?igMore():moreSurvey();
+SV.got=new Set();
+async function moreSurvey(){if(SV.busy)return;if(!SV.meta)SV.meta=await pre("data/survey/meta.json");while(SV.got.has(SV.next))SV.next++;if(!SV.meta||SV.next>=SV.meta.pages)return;
+  SV.busy=true;try{const i=SV.next++;SV.got.add(i);const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}finally{SV.busy=false}}
+// Small sets fill the last pages: the Small sets page reads them from the end backwards.
+async function moreSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");const n=SV.meta&&SV.meta.pages;if(!n)return;if(SV.sn==null)SV.sn=n-1;
+  while(SV.sn>=SV.next&&SV.got.has(SV.sn))SV.sn--;if(SV.sn<SV.next)return;const i=SV.sn--;SV.got.add(i);
+  const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}
+window.pwLive.more=v=>v==="instagram"?igMore():v==="small"?moreSmall():moreSurvey();window.pwLive.small=()=>moreSmall();
+// Small sets sit in the last pages of the survey. Load one of them early (a different one each day) so the home strips can mix them in.
+async function sampleSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");const n=SV.meta&&SV.meta.pages;if(!n||!(SV.meta.small>0))return;
+  const span=Math.max(1,Math.floor(n/3)),i=n-1-(Math.floor(Date.now()/864e5)%span);if(i<SV.next||SV.got.has(i))return;SV.got.add(i);
+  const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}
 async function loadIndex(){const p=await pre("data/index.json");if(p&&p.arch&&p.arch.some(a=>a.b)){PW.pre=true;apply(p);return}
   const c=lget(IDX);if(c){apply(c);return}
   const out=await E.buildIndex(o=>apply(o));apply(out);lset(IDX,out)}
@@ -671,7 +682,7 @@ async function probeAll(){if(PW.pre)return;const done=lget(PRB)||{};let since=0;
 const orig=window.claude.use;window.claude.use=async n=>{const db=await orig(n);if(!db||n!=="db")return db;
   return {...db,collection:c=>c!=="precdraw"?db.collection(c):{onSnapshot:ok=>{PW.ok=ok;
     (typeof pwDrawings==="function"?pwDrawings():Promise.resolve({})).then(d=>{PW.stat=d||{};emit()}).catch(()=>{});
-    loadIndex().then(()=>moreSurvey()).then(()=>moreSurvey()).then(probeAll).catch(()=>{});return ()=>{}}}}};
+    loadIndex().then(()=>moreSurvey()).then(()=>moreSurvey()).then(()=>sampleSmall().catch(()=>{})).then(probeAll).catch(()=>{});return ()=>{}}}}};
 })();
 </script><style>img.pcov,.sheet img,#big,.mini img,.mw img{background:#fff}</style></head>
 <body>
@@ -977,9 +988,15 @@ const igCode=u=>(String(u).match(/instagram\.com\/(?:[^/]+\/)?(?:p|reel|tv)\/([A
 const igName=p=>p.by?(/\s/.test(p.by)?p.by:"@"+String(p.by).replace(/^@/,"")):"Instagram post";
 // A post as a card, like every other wall on the site: the post's picture (through Instagram's own embed), who made it, the hashtag.
 const igCard=p=>{const c=igCode(p.permalink);if(!c)return"";return `<div class="card"><button class="open" data-igopen="${esc(p.permalink)}" aria-label="${esc(igName(p))}, Instagram post">
-  <span class="poster igp"><iframe src="https://www.instagram.com/p/${esc(c)}/embed/" loading="lazy" tabindex="-1" aria-hidden="true" scrolling="no" title=""></iframe><i class="dot"></i><span class="ig">Instagram</span></span>
+  <span class="poster igp"><iframe data-src="https://www.instagram.com/p/${esc(c)}/embed/" tabindex="-1" aria-hidden="true" scrolling="no" title=""></iframe><span class="igwait mono">@${esc(String(p.by||"").replace(/^@/,"").slice(0,24))}</span><i class="dot"></i><span class="ig">Instagram</span></span>
   <span class="ttl">${esc(igName(p))}</span><span class="by"><span>${[p.tagged?`with ${esc(p.tagged)}`:"",p.tag?`#${esc(p.tag)}`:""].filter(Boolean).join(" · ")||"From Instagram"}</span></span></button></div>`};
-function igBind(){
+// Instagram embeds are heavy (each is a page of its own): start one only when its card is near the screen, at most 3 loading at once.
+let igIO=null;const igQ=[];let igBusy=0;
+const igPump=()=>{while(igBusy<3&&igQ.length){const f=igQ.shift();if(!f.isConnected||f.src)continue;igBusy++;let done=false;const fin=()=>{if(done)return;done=true;igBusy--;f.closest(".poster")?.classList.add("on");igPump()};f.onload=fin;setTimeout(fin,6000);f.src=f.dataset.src}};
+function igLazy(){if(igIO)igIO.disconnect();igQ.length=0;igBusy=0;const fs=[...app.querySelectorAll("iframe[data-src]")];
+  if(!("IntersectionObserver" in window)){fs.slice(0,12).forEach(f=>igQ.push(f));igPump();return}
+  igIO=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){igIO.unobserve(e.target);igQ.push(e.target)}igPump()},{rootMargin:"300px 0px"});fs.forEach(f=>igIO.observe(f))}
+function igBind(){igLazy();
   if(!window.instgrm&&!document.getElementById("ig-embed")&&document.querySelector(".instagram-media")){const sc=document.createElement("script");sc.id="ig-embed";sc.async=true;sc.src="https://www.instagram.com/embed.js";document.body.appendChild(sc)}
   setTimeout(()=>{try{window.instgrm&&instgrm.Embeds.process()}catch(e){}},60);
   app.querySelectorAll("[data-igopen]").forEach(b=>b.onclick=()=>go({v:"igpost",pl:b.dataset.igopen}));
@@ -987,7 +1004,7 @@ function igBind(){
     let mine=[];try{mine=JSON.parse(localStorage.getItem("pw-reports")||"[]")}catch(e){}mine=mine.concat([{kind:"ig",permalink:b.dataset.igreq,reason:String(why||"Removal request").slice(0,300),at:Date.now()}]).slice(-50);
     try{localStorage.setItem("pw-reports",JSON.stringify(mine));const h=JSON.parse(localStorage.getItem("pw-ighide")||"[]");h.push(b.dataset.igreq);localStorage.setItem("pw-ighide",JSON.stringify(h.slice(-500)))}catch(e){}
     write("reports/"+S.uid,{items:mine}).then(()=>{toast("Request sent. It's hidden for you now, and the site owner will remove it.");go({v:"instagram"})}).catch(()=>toast("Couldn't send the request."))})}
-function vIG(){const hid=igHidden(),ps=(window.PWIG||[]).filter(p=>!hid.has(p.permalink)),lim=S.lim||60,total=Math.max(ps.length,(window.PWIG_TOTAL||0)-hid.size);
+function vIG(){const hid=igHidden(),ps=(window.PWIG||[]).filter(p=>!hid.has(p.permalink)),lim=Math.min(S.lim||24,S.lim?S.lim:24),total=Math.max(ps.length,(window.PWIG_TOTAL||0)-hid.size);
   setTimeout(igBind,0);
   return `<div class="head"><div class="mono mute">[ From Instagram ]</div><h1 class="doto">From Instagram</h1><p class="lede">Student projects shared publicly on Instagram under architecture hashtags. Each post is shown through Instagram's own embed: it stays on its owner's account, credited and linked, and disappears here if they delete it. Posts from repost and business accounts are left out. Want yours taken down? Open it and use “Ask to remove”, or message pinup.wall on Instagram.</p></div>
   ${ps.length?`<div class="grid">${ps.slice(0,lim).map(igCard).join("")}</div>${total>lim?`<div style="text-align:center;margin:24px 0"><button class="btn" data-xmore>Show more</button><p class="mono mute" style="font-size:12px">${Math.min(lim,ps.length).toLocaleString()} of ${total.toLocaleString()}</p></div>`:""}`:`<p class="mute">Nothing here yet.</p>`}`}
@@ -1017,8 +1034,15 @@ function vFeed(){
   const recent=[];for(const [by,items] of S.crits)for(const k in items||{}){const c=items[k];if(!c||!c.text)continue;const [o,id]=k.split("|");const p=findProject(o,id);if(p)recent.push({...c,by,owner:o,p})}
   recent.sort((a,b)=>(b.ts||0)-(a.ts||0));
   const clear=S.isOwner&&[...S.profiles.values()].some(p=>p&&p.demo);
+  // Top strips: larger walls (students' and 5+ drawing precedents, by heat) alternate with small sets, which change each day.
   const tp=allProjects().concat(precList().filter(p=>!isSmall(p.owner))).filter(p=>coverOf(p)),hh=new Map(tp.map(p=>[p,heat(p)+(isPA(p.owner)?0:.5)]));tp.sort((a,b)=>hh.get(b)-hh.get(a));
-  const strip=tp.slice(0,24).map(p=>({p,sh:(p.sheets||[])[num(p.cover,0)]||(p.sheets||[])[0]}));
+  const day=Math.floor(Date.now()/864e5),rk=p=>{let h=day;for(const c of String(p.owner)+p.id)h=(h*31+c.charCodeAt(0))>>>0;return h};
+  const sm=precList().filter(p=>isSmall(p.owner)&&coverOf(p)).sort((a,b)=>rk(a)-rk(b)),seen=new Set(),smPick=[];
+  // One per archive first (for variety), then fill up to 12 from whatever is loaded.
+  for(const p of sm){const src=String(p.owner).replace(/^pa:s-small-([a-z]+).*/,"$1");if(seen.has(src))continue;seen.add(src);smPick.push(p);if(smPick.length>=12)break}
+  for(const p of sm){if(smPick.length>=12)break;if(!smPick.includes(p))smPick.push(p)}
+  const big=tp.slice(0,smPick.length?12:24),mix=[];for(let i=0;i<Math.max(big.length,smPick.length);i++){if(big[i])mix.push(big[i]);if(smPick[i])mix.push(smPick[i])}
+  const strip=mix.slice(0,24).map(p=>({p,sh:(p.sheets||[])[num(p.cover,0)]||(p.sheets||[])[0]}));
   const row=(arr,rev)=>`<div class="track${rev?" rev":""}" style="--dur:${Math.max(40,arr.length*7)}s">${arr.concat(arr).map((t,n)=>`<button class="mq" ${n>=arr.length?'tabindex="-1" aria-hidden="true"':""} data-open="${esc(t.p.owner)}" data-pid="${esc(t.p.id)}" aria-label="${esc(t.p.title)} by ${esc(nameOf(t.p.owner))}"><img ${SRC(t.sh.src,330)} alt="" loading="lazy" style="aspect-ratio:${Math.max(.7,Math.min(1.8,num(t.sh.w,1)/num(t.sh.h,1))).toFixed(3)};object-fit:cover"><span class="mql">${esc(t.p.title)}<i>${esc(isPA(t.p.owner)?nameOf(t.p.owner):nameOf(t.p.owner))}</i></span></button>`).join("")}</div>`;
   const half=Math.ceil(strip.length/2),r1=strip.slice(0,half),r2=strip.slice(half).length>=2?strip.slice(half):strip.slice().reverse();
   const mq=strip.length>=3?`<div class="marquee" aria-label="Trending projects">${row(r1,false)}${row(r2,true)}</div>`:"";
@@ -1141,7 +1165,7 @@ const isDrawCover=p=>/^(Drawing|Model)/.test(String(((p.sheets||[])[num(p.cover,
 // Small sets (1 to 4 drawings) stay out of the main lists; they have their own page and still turn up in search.
 const isSmall=u=>!!((archOf(u)||{}).small);
 function smallProjects(){const out=[];for(const a of S.precArch.values())if(a.small)for(const p of a.projects.values())out.push({...p,owner:a.id});return out.filter(p=>coverOf(p)).sort((x,y)=>(nDraw(y)-nDraw(x))||String(x.title).localeCompare(String(y.title)))}
-function vSmall(){const ps=smallProjects(),lim=S.lim||60;
+function vSmall(){const ps=smallProjects(),lim=S.lim||60;if(ps.length<lim&&window.pwLive&&pwLive.small&&!vSmall.busy){vSmall.busy=1;pwLive.small().then(()=>{vSmall.busy=0;if(S.view.v==="small"&&smallProjects().length>ps.length)render()}).catch(()=>vSmall.busy=0)}
   return `<div class="head"><div class="mono mute">[ Precedents · Small sets ]</div><h1 class="doto">Small sets</h1><p class="lede">Buildings with only 1 to 4 drawings in the open archives: single plans, a lone section, an elevation or two. Kept apart from the main walls, and still found by search.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="precedents">Back to precedents</button></div></div>
   ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading small sets…</div>`}`}
 function precProjects(){const out=[];for(const a of S.precArch.values())if(!a.small)for(const p of a.projects.values())out.push({...p,owner:a.id,_r:(a.dn||0)});
@@ -1483,6 +1507,10 @@ function bindProject(v){
 function mountWall(el,proj,{mine,onSave,fig}){
   let W=num(proj.wall&&proj.wall.w,150),H=num(proj.wall&&proj.wall.h,96);
   const sheets=(proj.sheets||[]).filter(s=>okSrc(s.src)).map(s=>({...s}));const nS=sheets.length;
+  // One sheet: no wall around it, the sheet itself fills the space (as large as the screen allows).
+  const solo=nS===1&&!mine;el.classList.toggle("solo",solo);el.style.width="";el.style.marginInline="";
+  if(solo){const s=sheets[0],ar=Math.max(.35,Math.min(3,num(s.w,1)/num(s.h,1)));W=100;H=Math.round(1e4/ar)/100;Object.assign(s,{x:0,y:0,w:W,h:H});fig=null;
+    el.style.width=`min(100%, calc(80vh * ${ar.toFixed(3)}))`;el.style.marginInline="auto"}
   // Sheets saved on top of one another (all at one spot): lay them out in rows instead.
   if(nS>1&&new Set(sheets.map(t=>num(t.x,0)+","+num(t.y,0))).size<=Math.ceil(nS/2)){const t={wall:{w:W,h:H},sheets};packSheets(t,0);H=Math.max(H,t.wall.h)}
   // The figure stands on the floor in clear space to the right of the sheets (the wall widens if it has to), unless the owner placed it.
