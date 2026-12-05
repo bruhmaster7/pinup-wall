@@ -97,6 +97,16 @@ export function textTags(text) { const t = String(text || ""), out = {}; if (!t)
   for (const g of ["style", "material", "element"]) out[g] = HINT[g].filter(([, re]) => re.test(t)).map(([id]) => id);
   return out; }
 
+// Difference hash of the picture itself (9x8 grey: is each pixel brighter than its right neighbour?).
+// Copies of one scan at other sizes or qualities differ by a few bits; near-blank sheets give no hash, so they are never matched.
+export async function dhash(im) {
+  const s = await im.resize(9, 8), c = s.channels, d = s.data, g = [], n = Math.min(c, 3);
+  for (let i = 0; i < 72; i++) { let v = 0; for (let k = 0; k < n; k++) v += d[i * c + k]; g.push(v / n); }
+  let bits = "", ones = 0; for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { const b = g[y * 9 + x] > g[y * 9 + x + 1] ? 1 : 0; bits += b; ones += b; }
+  if (ones < 10 || ones > 54) return "";
+  let h = ""; for (let i = 0; i < 64; i += 4) h += parseInt(bits.slice(i, i + 4), 2).toString(16); return h;
+}
+
 export async function makeTagger(T, model = MODEL) {
   const opt = { dtype: "q8" };
   const [tok, proc, tm, vm] = await Promise.all([
@@ -116,8 +126,10 @@ export async function makeTagger(T, model = MODEL) {
   let PROJ = null;
   const sigOf = v => { if (!PROJ) PROJ = Array.from({ length: 64 }, () => Array.from({ length: v.length }, rnd));
     let h = ""; for (let b = 0; b < 64; b += 4) { let n = 0; for (let k = 0; k < 4; k++) { const r = PROJ[b + k]; let s = 0; for (let d = 0; d < v.length; d++) s += r[d] * v[d]; n = n * 2 + (s > 0 ? 1 : 0); } h += n.toString(16); } return h; };
-  // Tags and fingerprint for one image (a RawImage or URL). hint: the archive's caption for it.
-  async function analyze(img, hint) { return tag(img, false, true, hint); }
+  // Tags and fingerprints for one image (a RawImage or URL). hint: the archive's caption for it.
+  // sig (from CLIP) is too coarse to tell drawings apart; dh (from the pixels) is what finds repeated copies.
+  async function analyze(img, hint) { const im = typeof img === "string" ? await T.RawImage.read(img) : img;
+    const a = await tag(im, false, true, hint); let dh = ""; try { dh = await dhash(im); } catch (e) {} return { ...a, dh }; }
   // Tags for one image. Returns tag ids: type first, then style, material, elements.
   async function tag(img, debug, withSig, hint) {
     const im = typeof img === "string" ? await T.RawImage.read(img) : img;
