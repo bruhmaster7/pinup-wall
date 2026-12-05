@@ -1481,11 +1481,14 @@ function bindProject(v){
 
 /* ---------- the wall: view, rearrange with snapping ---------- */
 function mountWall(el,proj,{mine,onSave,fig}){
-  const W=num(proj.wall&&proj.wall.w,150);let H=num(proj.wall&&proj.wall.h,96);
+  let W=num(proj.wall&&proj.wall.w,150),H=num(proj.wall&&proj.wall.h,96);
   const sheets=(proj.sheets||[]).filter(s=>okSrc(s.src)).map(s=>({...s}));const nS=sheets.length;
   // Sheets saved on top of one another (all at one spot): lay them out in rows instead.
   if(nS>1&&new Set(sheets.map(t=>num(t.x,0)+","+num(t.y,0))).size<=Math.ceil(nS/2)){const t={wall:{w:W,h:H},sheets};packSheets(t,0);H=Math.max(H,t.wall.h)}
-  if(fig){const fw=fig.h*(fig.kind==="photo"?fig.ar:FIGS[fig.kind].ar),pf=proj.fig||{};sheets.push({fig:true,w:fw,h:fig.h,x:num(pf.x,W-fw-3),y:num(pf.y,H-fig.h-1),t:"Scale figure"})}
+  // The figure stands on the floor in clear space to the right of the sheets (the wall widens if it has to), unless the owner placed it.
+  if(fig){const fw=fig.h*(fig.kind==="photo"?fig.ar:FIGS[fig.kind].ar),pf=proj.fig||{};let fx=num(pf.x,NaN);
+    if(!isFinite(fx)){const right=Math.max(0,...sheets.map(t=>num(t.x,0)+num(t.w,0)));fx=right+6;W=Math.max(W,fx+fw+4)}
+    H=Math.max(H,fig.h+2);sheets.push({fig:true,w:fw,h:fig.h,x:fx,y:num(pf.y,H-fig.h-1),t:"Scale figure"})}
   const orig=JSON.stringify(sheets);
   el.style.aspectRatio=W+"/"+H;
   el.innerHTML=sheets.map((s,i)=>s.fig?`<button class="figure" data-i="${i}" data-fig="1" title="Scale figure, ${ftin(fig.h)}" aria-label="Scale figure, ${ftin(fig.h)} tall" style="color:var(--ink)">${figInner(fig)}</button>`:`<button class="sheet${s.paper?" paper":""}" data-i="${i}" style="--tilt:${(((i*7+3)%9)-4)*.11}deg" aria-label="${esc(s.t||"Sheet "+(i+1))}, ${fmt(s.w)} by ${fmt(s.h)} inches"><img ${SRC(s.src,960)} alt="" loading="lazy"></button>`).join("");
