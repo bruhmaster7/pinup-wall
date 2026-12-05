@@ -1352,7 +1352,7 @@ function bindProfileForm(){
     S.profiles.set(S.uid,p);go({v:"profile",uid:S.uid});await write("profiles/"+S.uid,p).then(()=>toast("Profile saved.")).catch(()=>{})};
 }
 
-function packSheets(d,from){let x=6,y=6,rowH=0;const W=d.wall.w;
+function packSheets(d,from){let x=6,y=6,rowH=0;const W=d.wall.w;if(from>0){const prev=d.sheets.slice(0,from).filter(t=>isFinite(t.y)&&isFinite(t.h));if(prev.length)y=Math.max(...prev.map(t=>t.y+t.h))+4}
   d.sheets.forEach((s,i)=>{if(i<from)return;if(x+s.w>W-6){x=6;y+=rowH+4;rowH=0}s.x=x;s.y=y;x+=s.w+4;rowH=Math.max(rowH,s.h)});
   const bottom=Math.max(...d.sheets.map(s=>s.y+s.h),0);d.wall.h=Math.max(96,Math.ceil(bottom+8))}
 let pendingFiles=null,pendingImport=null;
@@ -1371,14 +1371,20 @@ async function importFinder(pl){const d=draft;if(!d||!S.assets){toast("Uploading
   packSheets(d,start);msg.textContent="";render();toast(n?`${n} added with credits${skip?` · ${skip} skipped`:""}. Check them, then Pin.`:"Nothing could be added. Copy them again from the finder.")}
 let pdfLib=null;const isPdf=f=>f&&(f.type==="application/pdf"||/\.pdf$/i.test(f.name||""));
 const loadPdf=()=>pdfLib||(pdfLib=new Promise((res,rej)=>{const sc=document.createElement("script");sc.src="lib/pdf.min.js";sc.onload=()=>{const L=window.pdfjsLib;if(!L){rej(new Error("pdf"));return}L.GlobalWorkerOptions.workerSrc="lib/pdf.worker.min.js";res(L)};sc.onerror=()=>{pdfLib=null;rej(new Error("pdf"))};document.head.appendChild(sc)}));
-async function addPdf(file,d,msg){const L=await loadPdf();const doc=await L.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;const n=Math.min(doc.numPages,40),base=String(file.name||"Sheet").replace(/\.pdf$/i,"").slice(0,50);
+async function addPdf(file,d,msg){const L=await loadPdf();const failed=[];const doc=await L.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false}).promise;const n=Math.min(doc.numPages,40),base=String(file.name||"Sheet").replace(/\.pdf$/i,"").slice(0,50);
   for(let i=1;i<=n;i++){msg.textContent=`Rendering ${base}: page ${i} of ${n}…`;const pg=await doc.getPage(i),v1=pg.getViewport({scale:1}),sc=Math.min(4,3200/Math.max(v1.width,v1.height)),vp=pg.getViewport({scale:sc});
     const c=document.createElement("canvas");c.width=Math.round(vp.width);c.height=Math.round(vp.height);const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);await pg.render({canvasContext:g,viewport:vp}).promise;
-    const full=await new Promise(r=>c.toBlob(r,"image/jpeg",.88)),img=await loadImg(full),thumb=await shrink(img,1600);
-    const rt=await S.assets.upload(thumb,{type:"image/jpeg"}),rf=await S.assets.upload(full,{type:"image/jpeg"});
-    const cl=x=>Math.min(240,Math.max(4,Math.round(x/72*4)/4));d.sheets.push({src:(rt.url||"/_blob/"+rt.id),full:(rf.url||"/_blob/"+rf.id),t:(n>1?base+" p."+i:base).slice(0,60),s:"",w:cl(v1.width),h:cl(v1.height),x:0,y:0});pg.cleanup()}
+    try{const full=await new Promise(r=>c.toBlob(r,"image/jpeg",.88)),img=await loadImg(full),thumb=await shrink(img,1600);
+      let rt=null,rf=null;for(let t=0;t<3&&!rf;t++){try{rt=rt||await S.assets.upload(thumb,{type:"image/jpeg"});rf=await S.assets.upload(full,{type:"image/jpeg"})}catch(e){if(e&&(e.code==="quota_or_state"||e.code==="too_large"))throw e;await new Promise(r=>setTimeout(r,1500*(t+1)))}}
+      if(!rf)throw new Error("upload");
+      const cl=x=>Math.min(240,Math.max(4,Math.round(x/72*4)/4)),at=d.sheets.length;d.sheets.push({src:(rt.url||"/_blob/"+rt.id),full:(rf.url||"/_blob/"+rf.id),t:(n>1?base+" p."+i:base).slice(0,60),s:"",w:cl(v1.width),h:cl(v1.height),x:0,y:0});
+      packSheets(d,at)}
+    catch(e){if(e&&e.code==="quota_or_state")throw e;failed.push(i)}
+    pg.cleanup()}
+  if(failed.length)toast(`Page${failed.length>1?"s":""} ${failed.join(", ")} didn't upload. Drop the PDF again to retry.`);
   if(doc.numPages>40)toast("Only the first 40 pages were added.");doc.destroy()}
 async function addFiles(files){const d=draft;if(!d||!S.assets){toast("Uploading needs Contributor access.");return}
+  S.uploading=(S.uploading||0)+1;try{
   files=files.filter(f=>/^image\/(png|jpeg|webp)$/.test(f.type)||isPdf(f));if(!files.length){toast("Drop PNG, JPG or PDF files.");return}
   const msg=$("#upMsg")||{textContent:""};const start=d.sheets.length;
     for(let k=0;k<files.length;k++){const file=files[k];msg.textContent=`Uploading ${k+1} of ${files.length}…`;
@@ -1390,7 +1396,7 @@ async function addFiles(files){const d=draft;if(!d||!S.assets){toast("Uploading 
         d.sheets.push({src:(rt.url||"/_blob/"+rt.id),full:(rf.url||"/_blob/"+rf.id),t:file.name.replace(/\.[^.]+$/,"").slice(0,60),s:"",w,h,x:0,y:0})}
       catch(e){toast(e&&e.code==="too_large"?"That file is over 20 MB.":e&&e.code==="quota_or_state"?"Storage is full.":"An image didn't upload.")}}
   if(!d.title.trim()&&d.sheets.length){const t=String(d.sheets[0].t||"").replace(/[_-]+/g," ").replace(/\s+/g," ").trim();d.title=t.charAt(0).toUpperCase()+t.slice(1)}
-  packSheets(d,start);if(msg)msg.textContent="";render()}
+  packSheets(d,start);if(msg)msg.textContent=""}finally{S.uploading=Math.max(0,(S.uploading||1)-1)}render()}
 // Live wall preview in the post maker: move sheets, resize them by the corner (keeping their proportions), tidy into rows.
 function mountPreview(el,d,onSize){
   const live=()=>d.sheets.map((s,i)=>[s,i]).filter(([s])=>okSrc(s.src));
@@ -1443,7 +1449,7 @@ function bindProjectForm(v){
   const dz=$("#dropZone");if(dz){dz.ondragover=e=>{e.preventDefault();dz.classList.add("over")};dz.ondragleave=()=>dz.classList.remove("over");dz.ondrop=e=>{e.preventDefault();e.stopPropagation();dz.classList.remove("over");document.body.classList.remove("dragging");sync();addFiles([...e.dataTransfer.files])}}
   if(pendingFiles){const pf=pendingFiles;pendingFiles=null;addFiles(pf)}
   if(pendingImport){const pi=pendingImport;pendingImport=null;importFinder(pi)}
-  f.onsubmit=async e=>{e.preventDefault();sync();if(!d.title.trim()&&d.sheets.length)d.title=d.sheets[0].t||"Untitled project";if(!d.title.trim()){toast("Add a title or drop some sheets.");return}
+  f.onsubmit=async e=>{e.preventDefault();if(S.uploading){toast("Still uploading your sheets. Save once they are all on the wall.");return}sync();if(!d.title.trim()&&d.sheets.length)d.title=d.sheets[0].t||"Untitled project";if(!d.title.trim()){toast("Add a title or drop some sheets.");return}
     if(!v.arch)await ensureProfile();
     const arch=!!v.arch;const clean={...(d.fig&&isFinite(d.fig.x)?{fig:{x:num(d.fig.x,0),y:num(d.fig.y,0)}}:{}),id:d.id,discipline:DISC.includes(d.discipline)?d.discipline:"Architecture",title:d.title.trim().slice(0,80),kind:arch?"Public domain":KINDS.includes(d.kind)?d.kind:KINDS[0],year:String(d.year).slice(0,arch?11:4),school:String(d.school).trim().slice(0,80),blurb:String(d.blurb).trim().slice(0,400),created:d.created||Date.now(),cover:Math.min(num(d.cover,0),Math.max(0,d.sheets.length-1)),
       wall:{w:num(d.wall&&d.wall.w,150),h:num(d.wall&&d.wall.h,96)},sheets:d.sheets.filter(s=>okSrc(s.src)).map(s=>({src:s.src,full:okSrc(s.full)?s.full:s.src,t:String(s.t||"").slice(0,80),s:String(s.s||"").slice(0,arch?120:40),w:num(s.w,24),h:num(s.h,18),x:num(s.x,0),y:num(s.y,0),...(cleanCredit(s.credit)?{credit:cleanCredit(s.credit)}:{})}))};
@@ -1475,8 +1481,10 @@ function bindProject(v){
 
 /* ---------- the wall: view, rearrange with snapping ---------- */
 function mountWall(el,proj,{mine,onSave,fig}){
-  const W=num(proj.wall&&proj.wall.w,150),H=num(proj.wall&&proj.wall.h,96);
+  const W=num(proj.wall&&proj.wall.w,150);let H=num(proj.wall&&proj.wall.h,96);
   const sheets=(proj.sheets||[]).filter(s=>okSrc(s.src)).map(s=>({...s}));const nS=sheets.length;
+  // Sheets saved on top of one another (all at one spot): lay them out in rows instead.
+  if(nS>1&&new Set(sheets.map(t=>num(t.x,0)+","+num(t.y,0))).size<=Math.ceil(nS/2)){const t={wall:{w:W,h:H},sheets};packSheets(t,0);H=Math.max(H,t.wall.h)}
   if(fig){const fw=fig.h*(fig.kind==="photo"?fig.ar:FIGS[fig.kind].ar),pf=proj.fig||{};sheets.push({fig:true,w:fw,h:fig.h,x:num(pf.x,W-fw-3),y:num(pf.y,H-fig.h-1),t:"Scale figure"})}
   const orig=JSON.stringify(sheets);
   el.style.aspectRatio=W+"/"+H;
