@@ -212,12 +212,12 @@ async function folderWall(o){const out=[];
 // "title": the title with drawing-type words ("Grundriss", "elevation"...) removed (most others).
 const EQ="grundriss OR aufriss OR ansicht OR schnitt OR entwurf OR plattegrond OR bouwtekening OR doorsnede OR plan OR elevation OR section OR architectural OR architektur OR pianta OR ritning OR fasad";
 const EARCH=[
-  {k:"tub",v:"3",dp:"Museum of Architecture at Berlin Institute of Technology",name:"Architekturmuseum TU Berlin",q:"*:*",key:"colon"},
-  {k:"arkdes",v:"3",dp:"Swedish Centre for Architecture and Design",name:"ArkDes, Swedish Centre for Architecture and Design",q:"*:*",key:"ark"},
-  {k:"albertina",v:"3",dp:"The Albertina Museum",name:"Albertina, Vienna (architecture collection)",q:EQ,key:"title"},
-  {k:"labw",v:"3",dp:"State Archives of Baden-Württemberg",name:"Landesarchiv Baden-Württemberg",q:EQ,key:"title"},
-  {k:"fotothek",v:"3",dp:"Deutsche Fotothek",name:"Deutsche Fotothek",q:EQ,key:"title"},
-  {k:"rijks",v:"3",dp:"Rijksmuseum",name:"Rijksmuseum",q:EQ,key:"title"}];
+  {k:"tub",v:"4",dp:"Museum of Architecture at Berlin Institute of Technology",name:"Architekturmuseum TU Berlin",q:"*:*",key:"colon"},
+  {k:"arkdes",v:"4",dp:"Swedish Centre for Architecture and Design",name:"ArkDes, Swedish Centre for Architecture and Design",q:"*:*",key:"ark"},
+  {k:"albertina",v:"4",dp:"The Albertina Museum",name:"Albertina, Vienna (architecture collection)",q:EQ,key:"title"},
+  {k:"labw",v:"4",dp:"State Archives of Baden-Württemberg",name:"Landesarchiv Baden-Württemberg",q:EQ,key:"title"},
+  {k:"fotothek",v:"4",dp:"Deutsche Fotothek",name:"Deutsche Fotothek",q:EQ,key:"title"},
+  {k:"rijks",v:"4",dp:"Rijksmuseum",name:"Rijksmuseum",q:EQ,key:"title"}];
 const ENOT=/^(skizzenbuch|reiseskizz|studien|studie\b|dekorationsstudien|ornament|ohne titel|unbekannt|sammlung|mappe|album|varia|gravvårdar|biografiskt|restaurering|arkitekttävling|inredning)/i;
 const EDT=/^(ritning(ar)?|plan(ritning)?|fasad(er)?|sektion|perspektiv|montage|situationsplan|detalj(er)?|tävling|förslag|skiss|grundri(ss|ß)e?|aufri(ss|ß)e?|ansicht(en)?|schnitt(e)?|querschnitt|längsschnitt|durchschnitt|entwurf|entwürfe|lageplan|details?|plattegrond(en)?|doorsneden?|gevels?|bouwtekening(en)?|tekening(en)?|elevations?|sections?|cross[- ]section|floor ?plans?|ground ?plans?|designs?|ideal design|idealtypische[rn]? entw(urf|ürfe)|perspective|sketch(es)?|skizzen?|drawings?|zeichnung(en)?|pianta|prospetto|sezione|planta|alzado|coupe|élévation|fa[çc]ade|front|rückseite|seitenansicht|vorderansicht|cut|architektur|architecture|ohne titel|untitled|okänd)$/i;
 const EDW=/(ritning|skiss|perspektiv|detalj|sketch|skizze|plan\b|planritning|fasad|sektion|grundri|aufri|ansicht|schnitt|entwurf|plattegrond|doorsnede|gevel|tekening|elevation|section|drawing|zeichnung|design|pianta|prospetto|bouw|riss\b)/i;
@@ -249,7 +249,7 @@ function euroProjects(a,recs){const by=new Map();for(const r of recs){const k=r.
     // Drawings first: a project with many photographs still gets its drawings on the wall.
     const even=(l,n)=>l.length<=n?l:Array.from({length:n},(_,i)=>l[Math.floor(i*l.length/n)]);
     const dr=u.filter(r=>!/^Foto · /.test(r.sheet)),ph=u.filter(r=>/^Foto · /.test(r.sheet));
-    if(dr.length<1)continue;
+    if(dr.length<1&&ph.length<5)continue;
     const pick=even(dr,18).concat(even(ph,20-Math.min(dr.length,18))).sort((x,y)=>x.sheet.localeCompare(y.sheet,"de",{numeric:true}));
     const cnt={};for(const r of u)if(r.c)cnt[r.c]=(cnt[r.c]||0)+1;const author=Object.keys(cnt).sort((x,y)=>cnt[y]-cnt[x])[0]||"";
     const key=u[0].key.charAt(0).toUpperCase()+u[0].key.slice(1);

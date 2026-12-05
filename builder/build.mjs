@@ -119,7 +119,7 @@ async function writeTags() {
   for (let i = 0; i < all.length; i += SH) await fs.writeFile(`${OUT}/tags/c${shards++}.json`, JSON.stringify(Object.fromEntries(all.slice(i, i + SH))));
   // One index file per tag: the walls carrying it, grouped by collection, so search can reach walls not loaded yet.
   const by = new Map();
-  for (const e of archEntries.concat(surveyEntries)) for (const w of e.w || []) if ((w.n || 0) >= 1) for (const id of w.t || []) {
+  for (const e of archEntries.concat(surveyEntries)) for (const w of e.w || []) if ((w.n || 0) >= 1 || (w.p || 0) >= 1) for (const id of w.t || []) {
     if (!by.has(id)) by.set(id, []); by.get(id).push([e, w]); }
   const { WORDS } = await import("./tagger.mjs");
   for (const [id, l] of by) {
@@ -183,9 +183,15 @@ const HIST = {};
 const tally = (src, n) => { const h = HIST[src] || (HIST[src] = [0, 0, 0, 0, 0, 0]); h[Math.min(n, 5)]++; };
 const smallFor = grp => { const base = grp.k.replace(/^s-/, "").replace(/-\d+$/, ""), t = String(grp.title || "").replace(/ \(\d+\)$/, "");
   return groupFor("small-" + base, "Small sets · " + t, "Buildings with only 1 to 4 drawings in the open archives. " + (grp.blurb || "")); };
+// Buildings with no drawings but 5+ photographs go on "Photo sets" collections, tagged apart from the drawing walls.
+const PHIST = {};
+const photoFor = grp => { const base = grp.k.replace(/^s-/, "").replace(/-\d+$/, ""), t = String(grp.title || "").replace(/ \(\d+\)$/, "");
+  return groupFor("photo-" + base, "Photo sets · " + t, "Buildings documented in photographs only, from the open archives. " + (grp.blurb || "")); };
 const addWall = (grp, w) => { const sheets = w.sheets.filter(x => !(x.credit && usedSrc.has(x.credit.source)));
   const dn = sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length; tally(grp.k.replace(/^s-/, "").split("-")[0], dn);
-  if (dn < 1) return false;
+  if (dn < 1) { const pn = sheets.filter(x => /^Photo/.test(x.s)).length; if (pn < 5) return false;
+    const src = grp.k.replace(/^s-/, "").split("-")[0]; PHIST[src] = (PHIST[src] || 0) + 1;
+    const pg = photoFor(grp); pg.walls.push({ g: w.g, place: w.place || "", sheets }); pg.b = Date.now(); return true; }
   const g = dn >= 5 ? grp : smallFor(grp);
   g.walls.push({ g: w.g, place: w.place || "", sheets }); g.b = Date.now(); return true; };
 // Sources that had nothing new are left alone for a few days instead of being re-read every run.
@@ -200,7 +206,7 @@ for (const a of E.EARCH) {
   const walls = E.euroProjects(a, recs);
   log(`${a.name}: ${recs.length} open sheets, ${walls.length} projects with drawings.`);
   let added = 0; const why = { done: 0, few: 0 };
-  const have = new Set([...groups.values()].filter(g => g.k.startsWith("s-" + a.k + "-") || g.k.startsWith("s-small-" + a.k + "-")).flatMap(g => g.walls.map(w => w.g)));
+  const have = new Set([...groups.values()].filter(g => g.k.startsWith("s-" + a.k + "-") || g.k.startsWith("s-small-" + a.k + "-") || g.k.startsWith("s-photo-" + a.k + "-")).flatMap(g => g.walls.map(w => w.g)));
   for (const w of walls) {
     if (have.has(w.g)) { why.done++; continue; }
     const who = w.author || "Unknown architects";
@@ -288,17 +294,19 @@ for (const g of all) {
   await fs.writeFile(`${OUT}/a/${g.k}.json`, JSON.stringify(doc));
 }
 const entries = all.map(g => ({ k: g.k, n: g.title, y: "", d: g.blurb, b: g.b || Date.now(), dn: g.walls.reduce((t, w) => t + w.sheets.length, 0),
-  w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; return { g: w.g, n: w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, t: tagsFor(g.k, w.g, c.src), c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
+  w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; const nd = w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length; return { g: w.g, n: nd, p: w.sheets.length - nd, t: tagsFor(g.k, w.g, c.src), c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
 surveyEntries = entries;
 // Main collections first (the site reads pages in order), small sets after.
-entries.sort((a, b) => (a.k.startsWith("s-small-") - b.k.startsWith("s-small-")) || b.w.length - a.w.length);
+const rank = k => k.startsWith("s-photo-") ? 2 : k.startsWith("s-small-") ? 1 : 0;
+entries.sort((a, b) => (rank(a.k) - rank(b.k)) || b.w.length - a.w.length);
 const PAGE = 12; let pages = 0;
 for (let i = 0; i < entries.length; i += PAGE) await fs.writeFile(`${S_DIR}/${pages++}.json`, JSON.stringify({ arch: entries.slice(i, i + PAGE), hero: {} }));
 meta.pages = pages; meta.groups = all.map(g => g.k); meta.walls = all.reduce((t, g) => t + g.walls.length, 0);
 meta.small = all.filter(g => g.k.startsWith("s-small-")).reduce((t, g) => t + g.walls.length, 0);
+meta.photo = all.filter(g => g.k.startsWith("s-photo-")).reduce((t, g) => t + g.walls.length, 0);
 await fs.writeFile(`${S_DIR}/meta.json`, JSON.stringify(meta));
 const hist = Object.entries(HIST).map(([k, h]) => `${k} ${h.slice(1).join("/")}`).join("; ");
-return log(`Survey: ${sw} new walls this run; ${meta.walls} survey walls (${meta.walls - meta.small} with 5+ drawings, ${meta.small} small sets) in ${all.length} collections.` + (hist ? ` Walls by drawings 1/2/3/4/5+ this run: ${hist}.` : ""));
+return log(`Survey: ${sw} new walls this run; ${meta.walls} survey walls (${meta.walls - meta.small - meta.photo} with 5+ drawings, ${meta.small} small sets, ${meta.photo} photo sets) in ${all.length} collections.` + (Object.keys(PHIST).length ? ` New photo sets: ${Object.entries(PHIST).map(([k, n]) => k + " " + n).join(", ")}.` : "") + (hist ? ` Walls by drawings 1/2/3/4/5+ this run: ${hist}.` : ""));
 }
 
 // The CLIP tagger, loaded once per run.

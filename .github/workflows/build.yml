@@ -42,6 +42,8 @@ jobs:
           MAX_MIN: "290"
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          DPLA_API_KEY: ${{ secrets.DPLA_API_KEY }}
+          NARA_API_KEY: ${{ secrets.NARA_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://gzcnkkazatenkbcpxuqi.supabase.co' }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY || 'sb_publishable_9aInxcousPj2SHk54c1UGA_9XegfQ7w' }}

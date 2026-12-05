@@ -198,6 +198,7 @@ body.dragging::after{content:"Drop sheets to pin a project";position:fixed;inset
 .sh-row{display:grid;grid-template-columns:72px minmax(0,1fr) 150px 70px 70px 44px;gap:8px;align-items:center;padding:10px;background:var(--field);border-radius:14px}
 .sh-row img{width:72px;height:54px;object-fit:cover;background:var(--wall);border-radius:8px}
 .sh-row .i{background:var(--card)}
+.btn.xm{background:none;border-color:transparent;color:var(--mute);font-family:'Space Mono',monospace;font-size:12px}
 .sh-row .mv{min-width:44px;min-height:36px;padding:0 10px}.sh-row .mv[disabled]{opacity:.35;cursor:default}
 .pv{margin-top:18px;display:grid;gap:10px}
 .pvbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
@@ -623,7 +624,7 @@ const blurb=d=>d?d.charAt(0).toUpperCase()+d.slice(1)+".":"";
 function apply(o){for(const a of o.arch){const k=a.k||E.slug(a.n);PW.k2q[k]=a.q;if(a.b)PW.built.add(k);const h=o.hero[a.q];
     // Built architects list every wall with its cover; the rest start with one card from their best-known building.
     // With a prebuilt index, only built walls with at least 5 drawings or models are listed.
-    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src&&(w.n||0)>=(/^s-small-/.test(k)?1:5)).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,n:w.n||0,...(w.t?{k:tagText(w.t)}:{})})):(!PW.pre&&h)?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
+    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src&&(/^s-photo-/.test(k)?(w.p||0)>=1:(w.n||0)>=(/^s-small-/.test(k)?1:5))).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,n:w.n||0,p:w.p||0,...(w.t?{k:tagText(w.t)}:{})})):(!PW.pre&&h)?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
     if(!sheets.length)continue;PW.idx[k]={title:a.n,year:a.y,blurb:blurb(a.d),...(a.dn!=null?{dn:a.dn}:{}),sheets}}
   emit()}
 
@@ -632,7 +633,7 @@ function apply(o){for(const a of o.arch){const k=a.k||E.slug(a.n);PW.k2q[k]=a.q;
 const TG={words:{},tags:new Set(),got:new Set(),busy:null};
 const tagText=t=>t.map(id=>TG.words[id]||id).join(" ");
 const tagsReady=pre("data/tags/words.json").then(d=>{if(d){TG.words=d.words||{};TG.tags=new Set(d.tags||[])}});
-function merge(o){for(const a of o.arch){const k=a.k;const sheets=(a.w||[]).filter(w=>w&&w.c&&w.c.src).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,n:w.n||0,...(w.t?{k:tagText(w.t)}:{})}));
+function merge(o){for(const a of o.arch){const k=a.k;const sheets=(a.w||[]).filter(w=>w&&w.c&&w.c.src).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,n:w.n||0,p:w.p||0,...(w.t?{k:tagText(w.t)}:{})}));
     const cur=PW.idx[k];if(cur){const seen=new Set(cur.sheets.map(x=>x.g));for(const x of sheets)if(!seen.has(x.g))cur.sheets.push(x)}
     else if(sheets.length)PW.idx[k]={title:a.n,year:a.y||"",blurb:a.d||"",...(a.dn!=null?{dn:a.dn}:{}),sheets}}
   emit()}
@@ -653,7 +654,7 @@ async function moreSurvey(){if(SV.busy)return;if(!SV.meta)SV.meta=await pre("dat
 async function moreSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");const n=SV.meta&&SV.meta.pages;if(!n)return;if(SV.sn==null)SV.sn=n-1;
   while(SV.sn>=SV.next&&SV.got.has(SV.sn))SV.sn--;if(SV.sn<SV.next)return;const i=SV.sn--;SV.got.add(i);
   const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}
-window.pwLive.more=v=>v==="instagram"?igMore():v==="small"?moreSmall():moreSurvey();window.pwLive.small=()=>moreSmall();
+window.pwLive.more=v=>v==="instagram"?igMore():v==="small"||v==="photosets"?moreSmall():moreSurvey();window.pwLive.small=()=>moreSmall();
 // Small sets sit in the last pages of the survey. Load one of them early (a different one each day) so the home strips can mix them in.
 async function sampleSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");const n=SV.meta&&SV.meta.pages;if(!n||!(SV.meta.small>0))return;
   const span=Math.max(1,Math.floor(n/3)),i=n-1-(Math.floor(Date.now()/864e5)%span);if(i<SV.next||SV.got.has(i))return;SV.got.add(i);
@@ -922,12 +923,12 @@ function draw(){
   $("#newBtn").hidden=!(S.uid&&S.db&&S.canWrite!==false);
   const chip=$("#meChip");chip.hidden=!hasMe;if(hasMe)chip.innerHTML=avatar(S.uid,36);
   if(wallCtl){wallCtl.destroy();wallCtl=null}
-  const fn={student:vFeed,instagram:vIG,igpost:vIGPost,small:vSmall,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
+  const fn={student:vFeed,instagram:vIG,igpost:vIGPost,small:vSmall,photosets:vPhotoSets,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
   const EX={feed:1,student:1,search:1,precedents:1,archive:1,instagram:1}[v.v];
   app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
   app.querySelectorAll("[data-xsrc]").forEach(b=>b.onclick=()=>{S.q="";$("#q").value="";S.lim=60;go({v:b.dataset.xsrc})});
-  app.querySelectorAll("[data-xmore]").forEach(b=>b.onclick=()=>{S.lim=(S.lim||60)+60;if(window.pwLive&&pwLive.more)pwLive.more(S.view.v);render()});
+  bindMore();
   resolveNames();
 }
 async function ensureProfile(){if(!S.uid||S.canWrite===false||!S.db)return false;if(S.profiles.has(S.uid))return true;
@@ -948,8 +949,8 @@ const projCard=(p,why)=>{const st=stats(p.owner,p.id),c=coverOf(p),cs=(p.sheets|
   const liked=!!((S.crits.get(S.uid)||{})[key(p.owner,p.id)]||{}).liked,canLike=S.uid&&S.db&&S.canWrite!==false&&p.owner!==S.uid&&p.owner!=="sample";
   return `<div class="card">${canLike?`<button class="heart" data-heart="${esc(p.owner)}" data-pid="${esc(p.id)}" aria-pressed="${liked}" aria-label="${liked?"Saved":"Save"} ${esc(p.title||"")}">${liked?"Saved":"Save"}</button>`:""}<button class="open" data-open="${esc(p.owner)}" data-pid="${esc(p.id)}" aria-label="${esc(p.title||"Untitled")}">
    <span class="poster${mw?" has-wall":""}" style="aspect-ratio:${ar.toFixed(3)}">${mw}${c?`<img class="pcov" ${SRC(c,500)} alt="" loading="lazy">`:`<span class="ph mono">[ ${arch?"Awaiting images":"No sheets"} ]</span>`}<i class="dot"></i>
-   <span class="hov"><span>${p.total||(p.sheets||[]).length} ${"sheet"+((p.total||(p.sheets||[]).length)===1?"":"s")}</span>${st.likes?`<span>${st.likes} saved</span>`:""}</span></span>
-   <span class="ttl">${esc(p.title||"Untitled")}${isDemo(p)?` <span class="tag">TEST</span>`:""}</span>
+   <span class="hov"><span>${p.total||(p.sheets||[]).length} ${(isPA(p.owner)&&isPhotoSet(p.owner)?"photo":"sheet")+((p.total||(p.sheets||[]).length)===1?"":"s")}</span>${st.likes?`<span>${st.likes} saved</span>`:""}</span></span>
+   <span class="ttl">${esc(p.title||"Untitled")}${isDemo(p)?` <span class="tag">TEST</span>`:""}${isPA(p.owner)&&isPhotoSet(p.owner)?` <span class="tag">PHOTO SET</span>`:""}</span>
    <span class="by">${isPA(p.owner)?`${avatar(p.owner,20)}<span>${esc((archOf(p.owner)||{}).title||"")}${p.year?" · "+esc(p.year):""}</span>`:arch?`<span>${esc(p.year||"")} · public domain</span>`:`${avatar(p.owner,20)}<span>${esc(nameOf(p.owner))}${p.school?" · "+esc(p.school):""}</span>`}</span>
    ${why?`<span class="by" style="margin-top:4px">${why}</span>`:""}</button></div>`};
 
@@ -981,7 +982,7 @@ function suggest(){if(!S.uid)return[];const f=myFollows(),mine=S.crits.get(S.uid
 /* ---------- explore: one tab for the feed, search, precedents and the archive ---------- */
 function exploreBar(v){const on=k=>k==="feed"?(v.v==="feed"):v.v===k;const q=S.q.trim();
   return `<div class="xbar"><div class="seg" role="group" aria-label="Show">${[["feed","All"],["student","Student work"],...(window.PWIG&&PWIG.length?[["instagram","From Instagram"]]:[]),["precedents","Precedents"],["archive","Archive"]].map(([k,l])=>`<button data-xsrc="${k}" aria-pressed="${!q&&on(k)}">${l}</button>`).join("")}</div>${q&&v.v==="search"?`<p class="mono mute" style="text-align:center;font-size:12px;margin:8px 0 0">[ searching everything · <button class="link" data-xsrc="feed">clear</button> ]</p>`:""}</div>`}
-function precStrip(){const as=[...S.precArch.values()].filter(a=>!a.small).sort((a,b)=>(b.dn||0)-(a.dn||0)||String(a.title).localeCompare(String(b.title))).slice(0,10);if(as.length<3)return "";
+function precStrip(){const as=[...S.precArch.values()].filter(a=>!a.small&&!a.photo).sort((a,b)=>(b.dn||0)-(a.dn||0)||String(a.title).localeCompare(String(b.title))).slice(0,10);if(as.length<3)return "";
   return `<section class="sec" style="margin-top:48px"><div class="sec-h"><h2>Precedents to draw from</h2><button class="link" data-xsrc="precedents">All precedents</button></div><div class="grid">${as.map(archCard).join("")}</div></section>`}
 const igHidden=()=>{let mine=[];try{mine=JSON.parse(localStorage.getItem("pw-ighide")||"[]")}catch(e){}return new Set((((window.PWADMIN||{}).igHidden)||[]).concat(mine))};
 const igCode=u=>(String(u).match(/instagram\.com\/(?:[^/]+\/)?(?:p|reel|tv)\/([A-Za-z0-9_-]+)/)||[])[1]||"";
@@ -1035,7 +1036,7 @@ function vFeed(){
   recent.sort((a,b)=>(b.ts||0)-(a.ts||0));
   const clear=S.isOwner&&[...S.profiles.values()].some(p=>p&&p.demo);
   // Top strips: larger walls (students' and 5+ drawing precedents, by heat) alternate with small sets, which change each day.
-  const tp=allProjects().concat(precList().filter(p=>!isSmall(p.owner))).filter(p=>coverOf(p)),hh=new Map(tp.map(p=>[p,heat(p)+(isPA(p.owner)?0:.5)]));tp.sort((a,b)=>hh.get(b)-hh.get(a));
+  const tp=allProjects().concat(precList().filter(p=>!isSmall(p.owner)&&!isPhotoSet(p.owner))).filter(p=>coverOf(p)),hh=new Map(tp.map(p=>[p,heat(p)+(isPA(p.owner)?0:.5)]));tp.sort((a,b)=>hh.get(b)-hh.get(a));
   const day=Math.floor(Date.now()/864e5),rk=p=>{let h=day;for(const c of String(p.owner)+p.id)h=(h*31+c.charCodeAt(0))>>>0;return h};
   const sm=precList().filter(p=>isSmall(p.owner)&&coverOf(p)).sort((a,b)=>rk(a)-rk(b)),seen=new Set(),smPick=[];
   // One per archive first (for variety), then fill up to 12 from whatever is loaded.
@@ -1125,7 +1126,7 @@ function rebuildPrec(){const arch=new Map();const sl=x=>String(x).toLowerCase().
       const nd=hung.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,np=hung.sheets.length-nd;
       const pid=sl(g),total=Math.max(hung.sheets.length,...list.map(x=>x.n||0));projects.set(pid,{id:pid,total,title:g,kind:"Precedent",discipline:"Architecture",year:yr,school:place||(b.title||""),blurb:`By ${b.title}. ${nd?`${nd} drawing${nd===1?"":"s"}`:""}${nd&&np?" and ":""}${np?`${np} photograph${np===1?"":"s"}`:""} from open archives, each credited below.`,created:num(b.created,0)-(n++),cover:ci,wall:hung.wall,sheets:hung.sheets})}
     if(projects.size)arch.set(uid,{id:uid,key:id,title:b.title,year:b.year,blurb:b.blurb,projects,dn:Math.max(num(pd.dn,0),[...projects.values()].reduce((t,p)=>t+p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length,0))})}
-  for(const a of arch.values())a.small=/^s-small-/.test(a.key);S.precArch=arch;S.prec=new Map()}
+  for(const a of arch.values()){a.small=/^s-small-/.test(a.key);a.photo=/^s-photo-/.test(a.key)}S.precArch=arch;S.prec=new Map()}
 async function importPrecedents(pl){if(!S.isOwner||!S.assets||!S.db){toast("Only the site owner can add precedent drawings.");return}
   const list=(Array.isArray(pl.items)?pl.items:[]).slice(0,600),by=new Map(),meta=new Map();let n=0,skip=0,dup=0;
   const have=new Set();for(const d of S.precdraw.values())for(const x of d.sheets||[])if(x&&x.credit&&x.credit.source)have.add(x.credit.source);for(const b of S.precBase.values())for(const x of b.sheets||[])if(x&&x.credit&&x.credit.source)have.add(x.credit.source);
@@ -1163,15 +1164,30 @@ const archCard=a=>{const ps=[...a.projects.values()],c=ps.map(p=>coverOf(p)).fin
 const nDraw=p=>(p.sheets||[]).filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length;
 const isDrawCover=p=>/^(Drawing|Model)/.test(String(((p.sheets||[])[num(p.cover,0)]||{}).s||""));
 // Small sets (1 to 4 drawings) stay out of the main lists; they have their own page and still turn up in search.
-const isSmall=u=>!!((archOf(u)||{}).small);
+const isSmall=u=>!!((archOf(u)||{}).small),isPhotoSet=u=>!!((archOf(u)||{}).photo);
 function smallProjects(){const out=[];for(const a of S.precArch.values())if(a.small)for(const p of a.projects.values())out.push({...p,owner:a.id});return out.filter(p=>coverOf(p)).sort((x,y)=>(nDraw(y)-nDraw(x))||String(x.title).localeCompare(String(y.title)))}
+function photoProjects(){const out=[];for(const a of S.precArch.values())if(a.photo)for(const p of a.projects.values())out.push({...p,owner:a.id});return out.filter(p=>coverOf(p)).sort((x,y)=>((y.total||0)-(x.total||0))||String(x.title).localeCompare(String(y.title)))}
+function vPhotoSets(){const ps=photoProjects(),lim=S.lim||60;if(ps.length<lim&&window.pwLive&&pwLive.small&&!vPhotoSets.busy){vPhotoSets.busy=1;pwLive.small().then(()=>{vPhotoSets.busy=0;if(S.view.v==="photosets"&&photoProjects().length>ps.length)render()}).catch(()=>vPhotoSets.busy=0)}
+  return `<div class="head"><div class="mono mute">[ Precedents · Photo sets ]</div><h1 class="doto">Photo sets</h1><p class="lede">Buildings documented in photographs only, from the open archives. Tagged <span class="tag">PHOTO SET</span> to keep them apart from the drawing walls; when a building also has drawings, its photos join that wall instead.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="precedents">Back to precedents</button></div></div>
+  ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div><p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:`<div class="empty">${S.precArch.size?"No photo sets yet. They arrive as the builder reads the archives.":"Loading photo sets…"}</div>`}`}
+// Endless scroll: when the end of a list comes near, load the next 60 (and the next data page) by itself.
+// The old "Show more" button stays as the trigger (and as a fallback a keyboard user can press).
+let xmIO=null,xmEnd="";
+function bindMore(){if(xmIO){xmIO.disconnect();xmIO=null}const b=app.querySelector("[data-xmore]");if(!b)return;const box=b.closest("p,div")||b;
+  if(xmEnd===S.view.v+"|"+(S.lim||60)){box.style.display="none";return}
+  b.textContent="Loading more…";b.classList.add("xm");let busy=false;
+  const more=async()=>{if(busy)return;busy=true;if(xmIO)xmIO.disconnect();const before=app.querySelectorAll(".card").length,y=scrollY;S.lim=(S.lim||60)+60;
+    try{if(window.pwLive&&pwLive.more)await pwLive.more(S.view.v)}catch(e){}
+    render();await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)));scrollTo({top:y});if(app.querySelectorAll(".card").length<=before){xmEnd=S.view.v+"|"+S.lim;const nb=app.querySelector("[data-xmore]");if(nb)(nb.closest("p,div")||nb).style.display="none"}};
+  b.onclick=more;
+  if("IntersectionObserver" in window){xmIO=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))more()},{rootMargin:"900px 0px"});xmIO.observe(b)}}
 function vSmall(){const ps=smallProjects(),lim=S.lim||60;if(ps.length<lim&&window.pwLive&&pwLive.small&&!vSmall.busy){vSmall.busy=1;pwLive.small().then(()=>{vSmall.busy=0;if(S.view.v==="small"&&smallProjects().length>ps.length)render()}).catch(()=>vSmall.busy=0)}
   return `<div class="head"><div class="mono mute">[ Precedents · Small sets ]</div><h1 class="doto">Small sets</h1><p class="lede">Buildings with only 1 to 4 drawings in the open archives: single plans, a lone section, an elevation or two. Kept apart from the main walls, and still found by search.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="precedents">Back to precedents</button></div></div>
   ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading small sets…</div>`}`}
-function precProjects(){const out=[];for(const a of S.precArch.values())if(!a.small)for(const p of a.projects.values())out.push({...p,owner:a.id,_r:(a.dn||0)});
+function precProjects(){const out=[];for(const a of S.precArch.values())if(!a.small&&!a.photo)for(const p of a.projects.values())out.push({...p,owner:a.id,_r:(a.dn||0)});
   return out.filter(p=>coverOf(p)).sort((x,y)=>(isDrawCover(y)-isDrawCover(x))||(Math.min(y._r,60)-Math.min(x._r,60))||(nDraw(y)-nDraw(x))||String(x.title).localeCompare(String(y.title)))}
 function vPrecedents(){const ps=precProjects(),lim=S.lim||60;
-  return `<div class="head"><div class="mono mute">[ Precedents ]</div><h1 class="doto">Precedents</h1><p class="lede">${ps.length.toLocaleString()} buildings, each pinned as a wall of plans, sections and elevations from open archives, with every image credited. More arrive as ${S.precArch.size.toLocaleString()} architects are worked through. Want more? Use <button class="link" type="button" data-act="finder">the finder</button>.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="small">Small sets (1–4 drawings)</button></div></div>
+  return `<div class="head"><div class="mono mute">[ Precedents ]</div><h1 class="doto">Precedents</h1><p class="lede">${ps.length.toLocaleString()} buildings, each pinned as a wall of plans, sections and elevations from open archives, with every image credited. More arrive as ${S.precArch.size.toLocaleString()} architects are worked through. Want more? Use <button class="link" type="button" data-act="finder">the finder</button>.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="small">Small sets (1–4 drawings)</button><button class="btn" data-xsrc="photosets">Photo sets</button></div></div>
   ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading precedents…</div>`}`}
 function vPrecArch(uid){const a=archOf(uid);if(a&&window.pwLive)setTimeout(()=>pwLive.open(a.key),0);if(!a)return `<div class="empty">Loading precedents…</div>`;const nD=p=>p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length;const ps=[...a.projects.values()].sort((x,y)=>nD(y)-nD(x)||(y.created||0)-(x.created||0));
   return `<div class="head"><div><div class="mono mute">[ Precedents · ${esc(a.year||"")} ]</div><h1 class="doto">${esc(a.title)}</h1><p class="lede">${esc(a.blurb||"")}</p>
