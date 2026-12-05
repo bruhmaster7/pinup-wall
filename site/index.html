@@ -205,6 +205,7 @@ body.dragging::after{content:"Drop sheets to pin a project";position:fixed;inset
 .sh-row{display:grid;grid-template-columns:72px minmax(0,1fr) 150px 70px 70px 44px;gap:8px;align-items:center;padding:10px;background:var(--field);border-radius:14px}
 .sh-row img{width:72px;height:54px;object-fit:cover;background:var(--wall);border-radius:8px}
 .sh-row .i{background:var(--card)}
+.cite{margin-top:6px;font-size:12px;line-height:1.5;color:#DADAD6;max-width:900px}.cite button{background:none;border:1px solid #666;color:#eee;border-radius:999px;padding:2px 10px;margin-left:6px;cursor:pointer;font-size:11px}
 #pwmap .leaflet-tile-pane{filter:grayscale(1) contrast(.9) brightness(.95)}[data-pw="dark"] #pwmap .leaflet-tile-pane,html:not([data-pw="light"]) #pwmap .leaflet-tile-pane{filter:grayscale(1) invert(1) contrast(.85) brightness(.85)}@media(prefers-color-scheme:light){html:not([data-pw]) #pwmap .leaflet-tile-pane{filter:grayscale(1) contrast(.9) brightness(.95)}}
 .dtbar{margin:0 auto 18px;max-width:1200px}
 .mapbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:center;margin:0 0 12px}.mksw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
@@ -1681,7 +1682,11 @@ const vw=()=>stage.clientWidth,vh=()=>stage.clientHeight;
 const apply=a=>{big.classList.toggle("anim",!!a);big.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.s})`};
 function fit(a){const pad=vw()<600?12:48;fitS=Math.min((vw()-pad*2)/LB.pw,(vh()-160)/LB.ph);v={s:fitS,x:(vw()-LB.pw*fitS)/2,y:(vh()-LB.ph*fitS)/2+8};apply(a)}
 function zoomAt(f,px,py,a){const ns=Math.max(fitS,Math.min(fitS*12,v.s*f));f=ns/v.s;v.x=px-(px-v.x)*f;v.y=py-(py-v.y)*f;v.s=ns;apply(a)}
-function show(i,from){const s=LB.list[i];LB.i=i;$("#lbT").textContent=s.t||"Sheet "+(i+1);$("#lbS").textContent=(s.credit?(s.s||""):`${fmt(s.w)} × ${fmt(s.h)} in${s.s?" · "+s.s:""}`)+` · ${i+1}/${LB.list.length}`;$("#lbC").innerHTML=s.credit?credHtml(s.credit):"";
+// "How to cite": author, title, year, licence, source and where it was found, in one line people can copy into a reference list.
+const citeText=s=>{const c=s.credit||{},yr=(String(s.s||"").match(/\b(1[2-9]\d\d|20[0-2]\d)\b/)||[])[1],t=String(s.t||"Untitled").replace(/\s+/g," ").trim(),d=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"});
+  const au=String(c.author||"").replace(/\s+/g," ").trim();
+  return [`${au&&!/^unknown/i.test(au)?au+", ":""}“${t}”${yr?" ("+yr+")":""}.`,c.licence?c.licence+".":"",c.source?c.source+".":"",`Via pinup.wall, ${location.href.split("#")[0]}${location.hash}, accessed ${d}.`].filter(Boolean).join(" ")};
+function show(i,from){const s=LB.list[i];LB.i=i;$("#lbT").textContent=s.t||"Sheet "+(i+1);$("#lbS").textContent=(s.credit?(s.s||""):`${fmt(s.w)} × ${fmt(s.h)} in${s.s?" · "+s.s:""}`)+` · ${i+1}/${LB.list.length}`;$("#lbC").innerHTML=(s.credit?credHtml(s.credit):"")+`<div class="cite"><span class="mono" style="color:#BDBDB8">How to cite:</span> <span id="lbCiteT">${esc(citeText(s))}</span> <button class="mono" id="lbCite" type="button">Copy</button></div>`;{const cb=$("#lbCite");if(cb)cb.onclick=async e=>{e.stopPropagation();try{await navigator.clipboard.writeText(citeText(s));cb.textContent="Copied"}catch(x){cb.textContent="Select and copy"}}}
   LB.pw=1600;LB.ph=1600*s.h/s.w;big.style.width=LB.pw+"px";big.style.height=LB.ph+"px";big.alt=s.t||"";big.src=sz(s.src,1280);
   const full=okSrc(s.full)?s.full:s.src;if(full&&full!==sz(s.src,1280)){const im=new Image();im.onload=()=>{if(LB&&LB.i===i)big.src=full};im.src=full}
   if(from&&!matchMedia("(prefers-reduced-motion: reduce)").matches){const r=from.getBoundingClientRect();v={s:r.width/LB.pw,x:r.left,y:r.top};apply(false);big.getBoundingClientRect();fit(true)}else fit(false)}
