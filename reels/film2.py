@@ -46,7 +46,7 @@ async def warm(pg, depth):
 async def frac(pg, sel):
     return await pg.evaluate("""s=>{const e=document.querySelector(s);if(!e)return null;const r=e.getBoundingClientRect();if(r.width===0)return null;return {x:(r.left+r.width/2)/innerWidth,y:(r.top+Math.min(r.height/2,140))/innerHeight}}""", sel)
 async def pick(pg, sel, tid, lo=.18, hi=.86):
-    return await pg.evaluate("""([s,id,lo,hi])=>{const h=innerHeight;const c=[...document.querySelectorAll(s)].find(e=>{const r=e.getBoundingClientRect();const im=e.querySelector('img');return r.top>h*lo&&r.bottom<h*hi&&(!im||im.complete&&im.naturalWidth>0)});if(c){c.id=id;return true}return false}""", [sel, tid, lo, hi])
+    return await pg.evaluate("""([s,id,lo,hi])=>{const h=innerHeight;const all=[...document.querySelectorAll(s)];const c=all.find(e=>{const r=e.getBoundingClientRect();return r.top>h*lo&&r.top<h*hi&&r.height>40})||all.find(e=>{const r=e.getBoundingClientRect();return r.top>0&&r.top<h*.9});if(c)c.scrollIntoView({block:'center'});if(c){c.id=id;return true}return false}""", [sel, tid, lo, hi])
 def scroller(pg, y0, y1):
     async def a(f, n): await pg.evaluate(f"window.scrollTo(0,{y0+(y1-y0)*eio(f/(n-1))})")
     return a
@@ -88,13 +88,18 @@ async def reel_search_map(cp, pg):
     async def typer(f, n):
         k = min(len(q), int(f/(n-8)*len(q)+.999)) if f < n-8 else len(q)
         await pg.evaluate("v=>{document.getElementById('q').value=v}", q[:k])
-    await r.seg(2.4, ["Search *everything."], "[ 30+ tags on every wall ]", act=typer, phone_in=True,
-                zoom=lambda u: {"s": 1.6-.6*eio((u-.6)/.4), "fx": .5, "fy": .1})
+    await r.seg(2.4, ["Search *everything."], "[ 30+ tags on every wall ]", act=typer, phone_in=True)
     await pg.evaluate("()=>{const i=document.getElementById('q');i.dispatchEvent(new Event('input',{bubbles:true}))}"); await wait(pg, 4000); await warm(pg, 3500)
     await r.seg(4.2, ["Search *everything."], "[ from articles + image recognition ]", act=scroller(pg, 0, 2400), wipe_in=False)
+    await pg.evaluate("window.scrollTo(0,0)"); await wait(pg, 500)
+    if await pg.evaluate("()=>{const b=[...document.querySelectorAll('#app button')].find(x=>x.textContent.trim()==='concrete');if(b){b.id='__tag';return true}return false}"):
+        await tap_then(r, "#__tag", ["Tap a *tag."], "[ daylight · reuse · concrete · timber… ]", dur=.9); await wait(pg, 3500); await warm(pg, 3000)
+        await r.seg(3.8, ["Tap a *tag."], "[ daylight · reuse · concrete · timber… ]", act=scroller(pg, 0, 2200), wipe_in=False)
     await pg.evaluate("()=>{const i=document.getElementById('q');i.value='';i.dispatchEvent(new Event('input',{bubbles:true}))}"); await wait(pg, 1200)
     await go(pg, "precedents", 2000); await go(pg, "map", 9000)
-    if await frac(pg, ".leaflet-container"):
+    pins = await pg.evaluate("()=>document.querySelectorAll('.leaflet-marker-icon,.marker-cluster').length")
+    print("map pins:", pins)
+    if pins > 3 and await frac(pg, ".leaflet-container"):
         b = await (await pg.query_selector("#pwmap")).bounding_box(); cx, cy = b["x"]+b["width"]*.5, b["y"]+b["height"]*.42
         await pg.evaluate("()=>{const m=document.getElementById('pwmap');window.scrollTo(0,m.getBoundingClientRect().top+scrollY-140)}"); await wait(pg, 800)
         async def zoomer(f, n):
@@ -130,7 +135,8 @@ async def reel_small(cp, pg):
     await r.card("hookD", 2.6)
     await go(pg, "small", 5000); await warm(pg, 5000)
     await r.seg(5.0, ["Small *sets."], "[ 28,000 projects with 1–4 drawings ]", act=scroller(pg, 0, 4200), phone_in=True)
-    await go(pg, "photosets", 5000); await warm(pg, 4000)
+    await go(pg, "precedents", 2500); await go(pg, "photosets", 5000); await warm(pg, 4000)
+    print("photo cards:", await pg.evaluate("()=>document.querySelectorAll('#app .card').length"), await pg.evaluate("()=>(document.querySelector('#app h1')||{}).textContent"))
     await r.seg(4.4, ["Photo *walls."], "[ tagged apart from the drawings ]", act=scroller(pg, 0, 3200))
     await pg.evaluate("window.scrollTo(0,600)"); await wait(pg, 600)
     if await pick(pg, "#app .card .open", "__s"):
