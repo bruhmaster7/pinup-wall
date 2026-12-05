@@ -332,7 +332,18 @@ for (const [from, to] of Object.entries(CFG.merges || {})) { const [fk, fg] = fr
   if (!F || !T2 || from === to) continue; const fw = F.walls.find(w => w.g === fg), tw = T2.walls.find(w => w.g === tg); if (!fw || !tw) continue;
   const seen = new Set(tw.sheets.map(x => x.src)); for (const x of fw.sheets) if (!seen.has(x.src) && tw.sheets.length < 30) { tw.sheets.push(x); seen.add(x.src); }
   F.walls = F.walls.filter(w => w !== fw); }
-const RN = CFG.renames || {};
+// Walls that turn out to be the same building (same Wikidata item) become one wall: the sheets move to the first one found,
+// main collections before small and photo sets.
+{ const first = new Map(), rk = k => k.startsWith("s-photo-") ? 2 : k.startsWith("s-small-") ? 1 : 0; let merged = 0;
+  for (const g of [...groups.values()].sort((a, b) => rk(a.k) - rk(b.k))) for (const w of [...g.walls]) { const a = ART.get(g.k + "|" + w.g), q = a && a.q; if (!q) continue;
+    const f = first.get(q); if (!f) { first.set(q, w); continue; } if (f === w) continue;
+    const seen = new Set(f.sheets.map(x => x.src)); for (const x of w.sheets) if (!seen.has(x.src) && f.sheets.length < 30) { f.sheets.push(x); seen.add(x.src); }
+    g.walls = g.walls.filter(x => x !== w); merged++; }
+  if (merged) log(`Names: ${merged} walls of the same building merged.`); }
+// Display names: an admin rename first, then the building's English name from Wikidata, else the archive's title.
+const RN = Object.assign({}, CFG.renames || {});
+for (const g of groups.values()) for (const w of g.walls) { const key = g.k + "|" + w.g, a = ART.get(key);
+  if (!RN[key] && a && a.n && a.n.toLowerCase() !== String(w.g).toLowerCase() && !/^Q\d+$/.test(a.n)) RN[key] = a.n; }
 const all = [...groups.values()].filter(g => g.walls.length);
 const bundles = new Map();
 for (const g of all) {
@@ -344,7 +355,7 @@ await fs.mkdir(`${OUT}/as`, { recursive: true });
 for (const f of await fs.readdir(OUT + "/a")) if (f.startsWith("s-")) await fs.unlink(`${OUT}/a/${f}`).catch(() => {});
 for (const [b, docs] of bundles) await fs.writeFile(`${OUT}/as/${b}.json`, JSON.stringify(docs));
 const entries = all.map(g => ({ k: g.k, n: g.title, y: "", d: g.blurb, b: g.b || Date.now(), dn: g.walls.reduce((t, w) => t + w.sheets.length, 0),
-  w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; const nd = w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length; return { g: RN[g.k + "|" + w.g] || w.g, ...(RN[g.k + "|" + w.g] ? { o: w.g } : {}), n: nd, p: w.sheets.length - nd, t: wallTags(g, w, c.src), c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
+  w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; const nd = w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length; return { g: RN[g.k + "|" + w.g] || w.g, ...(RN[g.k + "|" + w.g] ? { o: w.g } : {}), n: nd, p: w.sheets.length - nd, t: (RN[g.k + "|" + w.g] ? [...(wallTags(g, w, c.src) || []), String(w.g).toLowerCase().slice(0, 80)] : wallTags(g, w, c.src)), c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
 surveyEntries = entries;
 // Main collections first (the site reads pages in order), small sets after.
 const rank = k => k.startsWith("s-photo-") ? 2 : k.startsWith("s-small-") ? 1 : 0;
@@ -450,7 +461,7 @@ if (ART_MS > 0 && on("articles")) {
   let found = 0, none = 0;
   await Promise.all([0, 1, 2, 3].map(async () => { while (todo.length && Date.now() - tA < ART_MS) { const [g, w, key] = todo.shift();
     try { const r = await articleTags(get, { name: String(w.g).split(/,\s*/)[0].slice(0, 80), place: w.place || String(w.g).split(/,\s*/).slice(1).join(", "), lang: langOf(g.k) });
-      if (r) { ART.set(key, { t: r.tags, u: r.url, q: r.qid, at: Date.now() }); found++; } else { ART.set(key, { t: [], at: Date.now() }); none++; }
+      if (r) { ART.set(key, { t: r.tags, u: r.url, q: r.qid, n: r.name || "", at: Date.now() }); found++; } else { ART.set(key, { t: [], at: Date.now() }); none++; }
       if ((found + none) % 500 === 0) { log(`Articles: ${found} found, ${none} without an article so far…`); maybeDeploy(); }
     } catch (e) {} } }));
   log(`Articles: ${found} walls tagged from an article, ${none} with none; ${todo.length} left for later runs.`);

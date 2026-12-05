@@ -118,9 +118,10 @@ export async function articleTags(getJSON, { name, place, lang }) {
     for (const [tag, re] of STRUCT) if (re.test(lead)) tags.add(tag);
     for (const [tag, re] of PERIOD) if (re.test(lead)) tags.add(tag);
     const h = textTags(lead); for (const g of ["style", "material", "element"]) for (const id of (h[g] || []).slice(0, 4)) tags.add(id);
-    if (qid) for (const t of await wikidataTags(getJSON, qid)) tags.add(t);
+    let en = "";
+    if (qid) { const w = await wikidataTags(getJSON, qid); for (const t of w.tags) tags.add(t); en = w.name; }
     if (tags.size < 2) continue;
-    return { tags: [...tags].slice(0, 20), url: `https://${L}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`, qid: qid || "" };
+    return { tags: [...tags].slice(0, 20), url: `https://${L}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`, qid: qid || "", name: en };
   }
   return null;
 }
@@ -128,7 +129,8 @@ export async function articleTags(getJSON, { name, place, lang }) {
 // Structured facts from Wikidata, as English labels: type, style, material, architect, place, country, heritage status, century.
 async function wikidataTags(getJSON, qid) {
   const wd = p => getJSON("https://www.wikidata.org/w/api.php?" + new URLSearchParams({ format: "json", origin: "*", ...p }));
-  const e = ((await wd({ action: "wbgetentities", ids: qid, props: "claims" })) || {}).entities || {}, c = (e[qid] || {}).claims || {};
+  const e = ((await wd({ action: "wbgetentities", ids: qid, props: "claims|labels", languages: "en" })) || {}).entities || {}, c = (e[qid] || {}).claims || {};
+  const name = (((e[qid] || {}).labels || {}).en || {}).value || "";
   const ids = k => (c[k] || []).map(x => x.mainsnak && x.mainsnak.datavalue && x.mainsnak.datavalue.value && x.mainsnak.datavalue.value.id).filter(Boolean);
   const want = [...ids("P31").slice(0, 3), ...ids("P149").slice(0, 3), ...ids("P186").slice(0, 3), ...ids("P84").slice(0, 3), ...ids("P131").slice(0, 1), ...ids("P17").slice(0, 1), ...ids("P1435").slice(0, 2)];
   const out = [];
@@ -136,7 +138,7 @@ async function wikidataTags(getJSON, qid) {
     for (const id of want) { const l = L[id] && L[id].labels && L[id].labels.en && L[id].labels.en.value; if (l && l.length < 60 && !/^Q\d+$/.test(l)) out.push(norm(l)); } }
   const t = ((c.P571 || c.P1619 || [])[0] || {}).mainsnak, y = t && t.datavalue && String(t.datavalue.value.time || "").match(/^[+]?0*(\d{3,4})-/);
   if (y) out.push(...century(y[1]));
-  return out;
+  return { tags: out, name: name.length < 100 ? name : "" };
 }
 
 const CONTROLLED = new Set([...TYPES, ...STRUCT, ...PERIOD].map(x => x[0]).concat(["photo set", "small set", "drawing set", "photograph", "measured survey"]));
