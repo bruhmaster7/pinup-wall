@@ -140,7 +140,7 @@ const V={},B={};
 V.overview=()=>{
   const arch=(S.index&&S.index.arch||[]).filter(a=>a.b),aw=arch.reduce((t,a)=>t+(a.w||[]).filter(w=>w.n>=5).length,0),ad=arch.reduce((t,a)=>t+(a.dn||0),0);
   const sv=S.survey||[],sw=sv.reduce((t,a)=>t+a.w.length,0),sd=sv.reduce((t,a)=>t+(a.dn||0),0);
-  const by={};for(const a of sv){const s=a.k.split("-")[1];(by[s]||(by[s]={c:0,w:0,d:0})).c++;by[s].w+=a.w.length;by[s].d+=a.dn||0}
+  const by={};for(const a of sv){const s=a.k.replace(/^s-(small-|photo-)?/,"").split("-")[0];(by[s]||(by[s]={c:0,w:0,d:0})).c++;by[s].w+=a.w.length;by[s].d+=a.dn||0}
   const names={tub:"TU Berlin",arkdes:"ArkDes",albertina:"Albertina",labw:"Landesarchiv BW",fotothek:"Deutsche Fotothek",rijks:"Rijksmuseum",habs:"HABS",haer:"HAER",drawings:"Commons drawing folders"};
   const run=(S.runs||[])[0];
   return `<h2>Overview</h2><p class="lede">Live numbers from the published site and the database.${S.survey?"":" Counting collections…"}</p>
@@ -195,7 +195,7 @@ V.people=()=>{const q=S.q.toLowerCase(),pc={};for(const p of projects())pc[p.own
 B.people=()=>{bindSearch();bindModeration()};
 
 V.precedents=()=>{const q=S.q.toLowerCase(),rows=[];
-  if(q.length>=2){for(const a of (S.index&&S.index.arch||[]))for(const w of a.w||[])if((a.n+" "+w.g).toLowerCase().includes(q))rows.push({k:a.k,n:a.n,g:w.g,c:w.c,n2:w.n});
+  if(q.length>=2){for(const a of (S.index&&S.index.arch||[]))for(const w of a.w||[])if((a.n+" "+w.g).toLowerCase().includes(q))rows.push({k:a.k,n:a.n,g:w.g,t:w.t||[],c:w.c,n2:w.n||0});
     for(const a of S.survey||[]){const cm=a.n.toLowerCase().includes(q);for(const w of a.w)if(cm||w.g.toLowerCase().includes(q))rows.push({k:a.k,n:a.n,g:w.g,o:w.o,t:w.t||[],c:w.c,n2:(w.n||0)+(w.p||0)})}}
   const hid=S.cfg.hidden;
   return `<h2>Precedents</h2><p class="lede">Hide a wall or a whole collection built from the open archives. The builder applies it at its next update (within about 40 minutes).</p>
