@@ -168,6 +168,8 @@ async function surveyWall(set){const r=await api({action:"query",generator:"sear
 // (older codes "NY,60-TARY,1C-", newer "CA-2783-"). Listed per state, since one search reaches 10,000 results at most.
 const HPRE=/^File:(?:(.*?) - )?([^]*?)\s+(HABS|HAER)\s+((?:[A-Z]{2},\s?[^\s(]*?,\s?[0-9]+[A-Z0-9]*-)|(?:[A-Z]{2}-\d+(?:-[A-Z0-9]+)*-))(\d+)(?:\s*\([^)]*\))*\.(?:tif|tiff|jpg|jpeg|png)$/i;
 const CAPTION=/^(part \d|views?\b|general|detail|interior|exterior|photocopy|looking|oblique|elevation|north|south|east|west|front|rear|side|close|first|second|third|aerial|historic|copy of|contextual|overall|perspective|\d)/i;
+// Photo sets judge artwork by the file's own title only (its categories often say "Prints and Photographs").
+const ART_T=/\b(paintings?|engravings?|etchings?|lithographs?|watercolou?rs?|portraits?|postcards?|drawings? by|sketch(es)? by)\b/i;
 const photoSheet=(x,g,label)=>({src:x.src,full:x.full,t:g,g,s:("Photo · "+label+(x.yr?" · "+x.yr:"")+" · "+x.name).slice(0,120),w:x.w,h:x.h,credit:x.credit});
 async function photoSets(kind,st){const by=new Map();
   for(const sort of ["create_timestamp_asc","create_timestamp_desc"])for(let off=0;off<10000;off+=500){
@@ -181,7 +183,7 @@ async function photoSets(kind,st){const by=new Map();
     if(hits.length<500)break}
   return [...by.values()].filter(o=>o.files.size>=5&&o.names.size).map(o=>({code:o.code,kind:o.kind,st,files:[...o.files],name:[...o.names].sort((a,b)=>b[1]-a[1])[0][0].slice(0,90),place:o.place}))}
 async function photoWall(set){const out=[],t=set.files.slice(0,40);
-  for(let i=0;i<t.length;i+=20)for(const x of await files({titles:t.slice(i,i+20).join("|")},{photo:true}))if(!x.art&&!out.some(y=>y.title===x.title))out.push(x);
+  for(let i=0;i<t.length;i+=20)for(const x of await files({titles:t.slice(i,i+20).join("|")},{photo:true}))if(!out.some(y=>y.title===x.title))out.push(x);
   const no=x=>+((x.title.match(/-(\d+)(?:\s*\([^)]*\))*\.\w+$/)||[])[1]||999);out.sort((a,b)=>no(a)-no(b));
   const g=set.name,lab=set.kind+" photograph";return {g,place:set.place,sheets:out.slice(0,20).map(x=>x.d?drawingSheet(x,g):photoSheet(x,g,lab))}}
 
@@ -301,7 +303,7 @@ async function sweepWall(o){const r=await api({action:"query",list:"categorymemb
   if(named.length+(subs.length?5:0)<1){
     // No drawings: a building with 5+ freely licensed photographs becomes a photo wall (views first, at most 20).
     if(!o.photos)return null;const ps=[];
-    for(const x of await files({generator:"categorymembers",gcmtitle:"Category:"+o.cat,gcmtype:"file",gcmlimit:"50"},{photo:true}))if(!x.d&&!x.art&&!ps.some(y=>y.title===x.title||y.src===x.src))ps.push(x);
+    for(const x of await files({generator:"categorymembers",gcmtitle:"Category:"+o.cat,gcmtype:"file",gcmlimit:"50"},{photo:true}))if(!x.d&&!ART_T.test(x.title)&&!ps.some(y=>y.title===x.title||y.src===x.src))ps.push(x);
     if(ps.length<5)return null;const v=x=>/\b(view|exterior|interior|fa[cç]ade|front|aerial|ansicht|vue|vista)\b/i.test(x.title)?1:0;ps.sort((a,b)=>v(b)-v(a));
     const g=String(o.label).slice(0,90);return {g,place:o.country,sheets:ps.slice(0,20).map(x=>photoSheet(x,g,"Photograph"))}}
   const out=[];
