@@ -14,6 +14,10 @@ const PWEngine = require("./engine.js");
 
 const SITE = process.env.SITE_URL || "https://pinup-wall.pages.dev";
 const OUT = "site/data";
+// Survey collections are stored in 1,024 bundles (data/as/<n>.json, keyed by collection) instead of one file each,
+// so the deploy stays far under Cloudflare's 20,000-file limit however many collections there are.
+const PACK = 1024, packOf = k => { let h = 2166136261; for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) % PACK; };
+const packCache = new Map(), pullPacked = async k => { const b = packOf(k); if (!packCache.has(b)) packCache.set(b, pull(`data/as/${b}.json`)); const p = await packCache.get(b); return p && p[k] ? p[k] : pull("data/a/" + k + ".json"); };
 const BATCH = +process.env.BATCH || 150;
 // Bump when the wall rules change: walls built under older rules are rebuilt first.
 const RULES = 2;
@@ -153,7 +157,7 @@ const groups = new Map();  // key -> {k, n, d, b, walls:[{g, place, sheets}]}
 let gc = 0;
 const gkeys = meta.groups.slice(); meta.groups = [];
 await Promise.all([...Array(12)].map(async () => {
-  while (gkeys.length) { const k = gkeys.pop(); const d = await pull("data/a/" + k + ".json"); if (d && d.walls) { groups.set(k, { ...d, k }); gc++; } }
+  while (gkeys.length) { const k = gkeys.pop(); const d = await pullPacked(k); if (d && d.walls) { groups.set(k, { ...d, k }); gc++; } }
 }));
 log(`Carried over ${gc} survey collections.`);
 // One-time repair (Dec 2026): the first fingerprints of the new tagger wrongly removed thousands of drawings as "repeats".
@@ -288,11 +292,15 @@ async function writeSurvey() {
   if (rep.sheets || rep.walls || rep.merged.length) log(`Duplicates: ${rep.sheets} repeated images removed, ${rep.merged.length} walls merged, ${rep.walls} walls too small after that.`); }
 // Write collections (as architect-style docs) and the paged collection list.
 const all = [...groups.values()].filter(g => g.walls.length);
+const bundles = new Map();
 for (const g of all) {
   // Stored once, as walls; the site turns them into sheets when a collection is opened.
   const doc = { title: g.title, year: "", blurb: g.blurb, b: g.b, walls: g.walls, dn: g.walls.reduce((t, w) => t + w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, 0) };
-  await fs.writeFile(`${OUT}/a/${g.k}.json`, JSON.stringify(doc));
+  const b = packOf(g.k); if (!bundles.has(b)) bundles.set(b, {}); bundles.get(b)[g.k] = doc;
 }
+await fs.mkdir(`${OUT}/as`, { recursive: true });
+for (const f of await fs.readdir(OUT + "/a")) if (f.startsWith("s-")) await fs.unlink(`${OUT}/a/${f}`).catch(() => {});
+for (const [b, docs] of bundles) await fs.writeFile(`${OUT}/as/${b}.json`, JSON.stringify(docs));
 const entries = all.map(g => ({ k: g.k, n: g.title, y: "", d: g.blurb, b: g.b || Date.now(), dn: g.walls.reduce((t, w) => t + w.sheets.length, 0),
   w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; const nd = w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length; return { g: w.g, n: nd, p: w.sheets.length - nd, t: tagsFor(g.k, w.g, c.src), c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
 surveyEntries = entries;
@@ -304,6 +312,7 @@ for (let i = 0; i < entries.length; i += PAGE) await fs.writeFile(`${S_DIR}/${pa
 meta.pages = pages; meta.groups = all.map(g => g.k); meta.walls = all.reduce((t, g) => t + g.walls.length, 0);
 meta.small = all.filter(g => g.k.startsWith("s-small-")).reduce((t, g) => t + g.walls.length, 0);
 meta.photo = all.filter(g => g.k.startsWith("s-photo-")).reduce((t, g) => t + g.walls.length, 0);
+meta.pack = PACK;
 await fs.writeFile(`${S_DIR}/meta.json`, JSON.stringify(meta));
 const hist = Object.entries(HIST).map(([k, h]) => `${k} ${h.slice(1).join("/")}`).join("; ");
 return log(`Survey: ${sw} new walls this run; ${meta.walls} survey walls (${meta.walls - meta.small - meta.photo} with 5+ drawings, ${meta.small} small sets, ${meta.photo} photo sets) in ${all.length} collections.` + (Object.keys(PHIST).length ? ` New photo sets: ${Object.entries(PHIST).map(([k, n]) => k + " " + n).join(", ")}.` : "") + (hist ? ` Walls by drawings 1/2/3/4/5+ this run: ${hist}.` : ""));

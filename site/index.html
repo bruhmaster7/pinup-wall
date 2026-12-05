@@ -696,8 +696,14 @@ async function sampleSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.jso
 async function loadIndex(){const p=await pre("data/index.json");if(p&&p.arch&&p.arch.some(a=>a.b)){PW.pre=true;apply(p);return}
   const c=lget(IDX);if(c){apply(c);return}
   const out=await E.buildIndex(o=>apply(o));apply(out);lset(IDX,out)}
+// Survey collections live in bundles (data/as/<n>.json), found by the same hash the builder uses; older single files still work.
+const packs=new Map();
+async function packed(k){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");const n=SV.meta&&SV.meta.pack;
+  if(n){let h=2166136261;for(let i=0;i<k.length;i++){h^=k.charCodeAt(i);h=Math.imul(h,16777619)}const b=(h>>>0)%n;
+    if(!packs.has(b))packs.set(b,pre("data/as/"+b+".json"));const p=await packs.get(b);if(p&&p[k])return p[k]}
+  return pre("data/a/"+k+".json")}
 async function openArch(k){if(PW.done.has(k)||PW.busyK.has(k))return;PW.busyK.add(k);
-  try{if(PW.built.has(k)||PW.pre){const d=await pre("data/a/"+k+".json");
+  try{if(PW.built.has(k)||PW.pre){const d=k.startsWith("s-")?await packed(k):await pre("data/a/"+k+".json");
       if(d&&Array.isArray(d.walls)&&!d.sheets)d.sheets=d.walls.flatMap(w=>(w.sheets||[]).map(x=>({...x,g:w.g,t:w.g})));
       if(d&&d.sheets){PW.det[k]=d;PW.done.add(k);return}}
     if(k.startsWith("s-"))return;
