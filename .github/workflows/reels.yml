@@ -1,0 +1,19 @@
+name: Promo reels
+# Films pinup.wall on a phone-sized screen and renders the promo reels. Runs when the reels branch changes.
+on:
+  push:
+    branches: [reels]
+    paths: ["reels/**", ".github/workflows/reels.yml"]
+jobs:
+  film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install playwright==1.48.0 && python -m playwright install --with-deps chromium
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - run: python reels/film.py
+      - uses: actions/upload-artifact@v4
+        with: { name: reels, path: reels/out/*.mp4, retention-days: 7 }
