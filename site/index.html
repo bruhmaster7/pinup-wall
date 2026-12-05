@@ -1026,7 +1026,9 @@ function vFeed(){
   const tp=allProjects().concat(precList().filter(p=>!isSmall(p.owner))).filter(p=>coverOf(p)),hh=new Map(tp.map(p=>[p,heat(p)+(isPA(p.owner)?0:.5)]));tp.sort((a,b)=>hh.get(b)-hh.get(a));
   const day=Math.floor(Date.now()/864e5),rk=p=>{let h=day;for(const c of String(p.owner)+p.id)h=(h*31+c.charCodeAt(0))>>>0;return h};
   const sm=precList().filter(p=>isSmall(p.owner)&&coverOf(p)).sort((a,b)=>rk(a)-rk(b)),seen=new Set(),smPick=[];
-  for(const p of sm){const src=String(p.owner).replace(/^pa:s-small-([a-z]+).*/,"$1");if(seen.has(src)&&smPick.length<6)continue;seen.add(src);smPick.push(p);if(smPick.length>=12)break}
+  // One per archive first (for variety), then fill up to 12 from whatever is loaded.
+  for(const p of sm){const src=String(p.owner).replace(/^pa:s-small-([a-z]+).*/,"$1");if(seen.has(src))continue;seen.add(src);smPick.push(p);if(smPick.length>=12)break}
+  for(const p of sm){if(smPick.length>=12)break;if(!smPick.includes(p))smPick.push(p)}
   const big=tp.slice(0,smPick.length?12:24),mix=[];for(let i=0;i<Math.max(big.length,smPick.length);i++){if(big[i])mix.push(big[i]);if(smPick[i])mix.push(smPick[i])}
   const strip=mix.slice(0,24).map(p=>({p,sh:(p.sheets||[])[num(p.cover,0)]||(p.sheets||[])[0]}));
   const row=(arr,rev)=>`<div class="track${rev?" rev":""}" style="--dur:${Math.max(40,arr.length*7)}s">${arr.concat(arr).map((t,n)=>`<button class="mq" ${n>=arr.length?'tabindex="-1" aria-hidden="true"':""} data-open="${esc(t.p.owner)}" data-pid="${esc(t.p.id)}" aria-label="${esc(t.p.title)} by ${esc(nameOf(t.p.owner))}"><img ${SRC(t.sh.src,330)} alt="" loading="lazy" style="aspect-ratio:${Math.max(.7,Math.min(1.8,num(t.sh.w,1)/num(t.sh.h,1))).toFixed(3)};object-fit:cover"><span class="mql">${esc(t.p.title)}<i>${esc(isPA(t.p.owner)?nameOf(t.p.owner):nameOf(t.p.owner))}</i></span></button>`).join("")}</div>`;
