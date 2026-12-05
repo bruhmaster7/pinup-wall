@@ -74,10 +74,10 @@ async def reel_precedents(cp, pg):
         await r.seg(5.2, ["Every sheet at", "*true size."], "[ with a scale figure ]", zoom=lambda u: {"s": 1+.5*eio(u/.8), "fx": .5, "fy": w["y"]},
                     call={"text": "5′9″ figure", "x": .86, "y": w["y"]+.04, "at": 2.6, "up": True})
         if await frac(pg, "#wall .sheet"):
-            await tap_then(r, "#wall .sheet", ["Open any *sheet."], None, zoom={"s": 1.5, "fx": .5, "fy": w["y"]}); await wait(pg, 2500)
+            await tap_then(r, "#wall .sheet", ["Open any *sheet."], None, zoom={"s": 1.5, "fx": .5, "fy": w["y"]}); await wait(pg, 7000)
             await r.seg(3.0, ["Open any *sheet."], "[ zoom right in ]", wipe_in=False, dark=True)
             await r.seg(3.6, ["Cite it in *one tap."], "[ author · licence · source ]", wipe_in=False, dark=True, wipe_out=True,
-                        zoom=lambda u: {"s": 1+1.1*eio(u/.6), "fx": .5, "fy": .9}, call={"text": "How to cite", "x": .5, "y": .93, "at": 1.0, "up": True})
+                        zoom=lambda u: {"s": 1+.9*eio(u/.6), "fx": .5, "fy": .1}, call={"text": "How to cite", "x": .45, "y": .2, "at": 1.0, "up": False})
             await pg.keyboard.press("Escape")
     await r.card("end", 3.0); r.close()
 
@@ -121,13 +121,14 @@ async def reel_video(cp, pg):
     await pg.evaluate("()=>{const b=document.querySelector('[data-act=\"video\"]');if(b)b.scrollIntoView({block:'center'})}"); await wait(pg, 600)
     if not await frac(pg, '[data-act="video"]'): r.close(); return
     await tap_then(r, '[data-act="video"]', ["Tap *Make video."], None, dur=1.2); await wait(pg, 7000)
+    await pg.evaluate("()=>{const b=document.querySelector('[data-l=\"10\"]');if(b)b.click()}"); await wait(pg, 600)
     async def play(f, n):
         if f == 0: await pg.evaluate("()=>{const b=document.getElementById('vPlay');if(b)b.click()}")
-    await r.seg(7.5, ["It pins up *itself."], "[ title · pin-up · close-ups · credits ]", act=play, wipe_in=False, zoom={"s": 1.25, "fx": .5, "fy": .3})
+    await r.seg(10.2, ["It pins up *itself."], "[ title · pin-up · close-ups · credits ]", act=play, wipe_in=False, zoom={"s": 1.25, "fx": .5, "fy": .3})
     await pg.evaluate("()=>{const b=document.querySelector('[data-f=\"square\"]');if(b)b.click()}"); await wait(pg, 800)
-    await r.seg(4.5, ["Reel, square *or wide."], "[ records straight to your phone ]", act=play, wipe_in=False, zoom={"s": 1.25, "fx": .5, "fy": .3})
+    await r.seg(5.0, ["Any *format."], "[ reel · square · wide ]", act=play, wipe_in=False, zoom={"s": 1.25, "fx": .5, "fy": .3})
     await pg.evaluate("()=>{const f=document.querySelector('.vform');if(f)f.scrollIntoView({block:'start'})}"); await wait(pg, 500)
-    await r.seg(3.2, ["Your words, *your cut."], "[ title · tagline · length · sheets ]", wipe_in=False, wipe_out=True, call={"text": "Record video", "x": .5, "y": .8, "at": 1.0, "up": True})
+    await r.seg(3.2, ["Your *cut."], "[ title · tagline · length · sheets ]", wipe_in=False, wipe_out=True, call={"text": "Record video", "x": .5, "y": .8, "at": 1.0, "up": True})
     await r.card("end", 3.0); r.close()
 
 async def reel_small(cp, pg):
@@ -137,12 +138,14 @@ async def reel_small(cp, pg):
     await r.seg(5.0, ["Small *sets."], "[ 28,000 projects with 1–4 drawings ]", act=scroller(pg, 0, 4200), phone_in=True)
     await go(pg, "precedents", 2500); await go(pg, "photosets", 5000); await warm(pg, 4000)
     print("photo cards:", await pg.evaluate("()=>document.querySelectorAll('#app .card').length"), await pg.evaluate("()=>(document.querySelector('#app h1')||{}).textContent"))
-    await r.seg(4.4, ["Photo *walls."], "[ tagged apart from the drawings ]", act=scroller(pg, 0, 3200))
+    if not await pg.evaluate("()=>document.querySelectorAll('#app .card').length"):
+        await go(pg, "small", 4000); await pg.evaluate("window.scrollTo(0,900)"); await wait(pg, 1200)
+    else: await r.seg(4.4, ["Photo *walls."], "[ tagged apart from the drawings ]", act=scroller(pg, 0, 3200))
     await pg.evaluate("window.scrollTo(0,600)"); await wait(pg, 600)
     if await pick(pg, "#app .card .open", "__s"):
-        await tap_then(r, "#__s", ["Photo *walls."]); await wait(pg, 4500); await pg.evaluate("window.scrollTo(0,0)"); await wait(pg, 1500)
+        await tap_then(r, "#__s", ["Open a *set."]); await wait(pg, 4500); await pg.evaluate("window.scrollTo(0,0)"); await wait(pg, 1500)
         w = await frac(pg, "#wall") or {"x": .5, "y": .6}
-        await r.seg(4.6, ["Pinned like a *crit."], "[ every photo credited ]", wipe_in=False, wipe_out=True, zoom=lambda u: {"s": 1+.45*eio(u), "fx": .5, "fy": w["y"]})
+        await r.seg(4.6, ["Pinned like a *crit."], "[ every image credited ]", wipe_in=False, wipe_out=True, zoom=lambda u: {"s": 1+.45*eio(u), "fx": .5, "fy": w["y"]})
     await r.card("end", 3.0); r.close()
 
 async def main():
