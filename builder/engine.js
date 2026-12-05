@@ -164,6 +164,29 @@ async function surveyWall(set){const r=await api({action:"query",generator:"sear
   out.sort((a,b)=>a.no-b.no);const uniq=[];for(const x of out)if(!uniq.some(y=>y.no===x.no))uniq.push(x);
   const g=set.name;return {g,place:set.place,sheets:uniq.slice(0,20).map(x=>({...drawingSheet(x,g),s:("Drawing · "+(set.kind==="HAER"?"HAER":"HABS")+" measured drawing · "+x.name).slice(0,120)}))}}
 
+// HABS/HAER photographs, for sites documented mainly in photos: "<caption> - <Building>, <place> HABS <code>-<photo no>.tif"
+// (older codes "NY,60-TARY,1C-", newer "CA-2783-"). Listed per state, since one search reaches 10,000 results at most.
+const HPRE=/^File:(?:(.*?) - )?([^]*?)\s+(HABS|HAER)\s+((?:[A-Z]{2},\s?[^\s(]*?,\s?[0-9]+[A-Z0-9]*-)|(?:[A-Z]{2}-\d+(?:-[A-Z0-9]+)*-))(\d+)(?:\s*\([^)]*\))*\.(?:tif|tiff|jpg|jpeg|png)$/i;
+const CAPTION=/^(part \d|views?\b|general|detail|interior|exterior|photocopy|looking|oblique|elevation|north|south|east|west|front|rear|side|close|first|second|third|aerial|historic|copy of|contextual|overall|perspective|\d)/i;
+// Photo sets judge artwork by the file's own title only (its categories often say "Prints and Photographs").
+const ART_T=/\b(paintings?|engravings?|etchings?|lithographs?|watercolou?rs?|portraits?|postcards?|drawings? by|sketch(es)? by)\b/i;
+const photoSheet=(x,g,label)=>({src:x.src,full:x.full,t:g,g,s:("Photo · "+label+(x.yr?" · "+x.yr:"")+" · "+String(x.name).replace(/^[\s\-–—]+/,"")).slice(0,120),w:x.w,h:x.h,credit:x.credit});
+async function photoSets(kind,st){const by=new Map();
+  for(const sort of ["create_timestamp_asc","create_timestamp_desc"])for(let off=0;off<10000;off+=500){
+    const r=await api({action:"query",list:"search",srnamespace:"6",srsearch:`intitle:"${kind} ${st}" -intitle:sheet`,srlimit:"500",sroffset:String(off),srsort:sort,srprop:""});
+    const hits=(r.query&&r.query.search)||[];if(!hits.length)break;
+    for(const h of hits){const m=h.title.match(HPRE);if(!m||m[3].toUpperCase()!==kind)continue;const code=kind+" "+m[4].replace(/\s+/g,"").toUpperCase();
+      let o=by.get(code);if(!o){o={code,kind,files:new Set(),names:new Map(),place:""};by.set(code,o)}
+      if(o.files.size<40)o.files.add(h.title);
+      const nm=String(m[2]).split(/ - /).pop().trim(),parts=nm.split(/,\s*/),n=parts[0];
+      if(n&&n.length>2&&n.length<70&&!CAPTION.test(n)&&n!==n.toUpperCase()){o.names.set(n,(o.names.get(n)||0)+1);if(!o.place)o.place=parts.slice(1).join(", ").slice(0,120)}}
+    if(hits.length<500)break}
+  return [...by.values()].filter(o=>o.files.size>=5&&o.names.size).map(o=>({code:o.code,kind:o.kind,st,files:[...o.files],name:[...o.names].sort((a,b)=>b[1]-a[1])[0][0].slice(0,90),place:o.place}))}
+async function photoWall(set){const out=[],t=set.files.slice(0,40);
+  for(let i=0;i<t.length;i+=20)for(const x of await files({titles:t.slice(i,i+20).join("|")},{photo:true}))if(!out.some(y=>y.title===x.title))out.push(x);
+  const no=x=>+((x.title.match(/-(\d+)(?:\s*\([^)]*\))*\.\w+$/)||[])[1]||999);out.sort((a,b)=>no(a)-no(b));
+  const g=set.name,lab=set.kind+" photograph";return {g,place:set.place,sheets:out.slice(0,20).map(x=>x.d?drawingSheet(x,g):photoSheet(x,g,lab))}}
+
 // Commons drawing folders: "Plans of X", "Drawings of X", ... with 5+ files, where Wikidata confirms X is a building.
 const FOLDERS=["Plans of ","Floor plans of ","Architectural drawings of ","Drawings of ","Elevations of ","Sections of ","Cross sections of ","Technical drawings of ","Designs for ","Blueprints of ","Construction drawings of ","Architectural plans of ","HABS drawings of ","Architectural models of ","Models of "];
 const NOTX=/\b(aircraft|airplanes?|ships?|boats?|locomotives?|trains?|cars?|vehicles?|animals?|birds?|insects?|plants?|flowers?|people|men|women|children|portraits?|maps?|coins?|weapons?|guns?|cannons?|costumes?|machines?|engines?|furniture|ornaments?|anatomy|horses?|dogs?|cats?|fish)\b/i;
@@ -277,11 +300,16 @@ async function sweepCheck(ids,country){const cand=[];
 async function sweepWall(o){const r=await api({action:"query",list:"categorymembers",cmtitle:"Category:"+o.cat,cmlimit:"500",cmtype:"file|subcat",cmprop:"title"});
   const m=(r.query&&r.query.categorymembers)||[];const subs=m.filter(x=>x.ns===14&&SW_SUB.test(x.title)).map(x=>x.title).slice(0,4);
   const named=m.filter(x=>x.ns===6&&SW_DR.test(x.title)).map(x=>x.title);
-  if(named.length+(subs.length?5:0)<1)return null;
+  if(named.length+(subs.length?5:0)<1){
+    // No drawings: a building with 5+ freely licensed photographs becomes a photo wall (views first, at most 20).
+    if(!o.photos)return null;const ps=[];
+    for(const x of await files({generator:"categorymembers",gcmtitle:"Category:"+o.cat,gcmtype:"file",gcmlimit:"50"},{photo:true}))if(!x.d&&!ART_T.test(x.title)&&!ps.some(y=>y.title===x.title||y.src===x.src))ps.push(x);
+    if(ps.length<5)return null;const v=x=>/\b(view|exterior|interior|fa[cç]ade|front|aerial|ansicht|vue|vista)\b/i.test(x.title)?1:0;ps.sort((a,b)=>v(b)-v(a));
+    const g=String(o.label).slice(0,90);return {g,place:o.country,sheets:ps.slice(0,20).map(x=>photoSheet(x,g,"Photograph"))}}
   const out=[];
   for(const c of subs){for(const x of await files({generator:"categorymembers",gcmtitle:c,gcmtype:"file",gcmlimit:"60"},{draw:!/models/i.test(c),model:/models/i.test(c),score:5}))if(!x.art&&!out.some(y=>y.title===x.title))out.push(x);if(out.length>=30)break}
   for(let i=0;i<named.length&&out.length<30;i+=40){for(const x of await files({titles:named.slice(i,i+40).join("|")},{draw:true,score:4}))if(!x.art&&!out.some(y=>y.title===x.title))out.push(x)}
   const pd=x=>/public domain|^pd|cc0/i.test(x.credit.licence)?1:0;out.sort((a,b)=>pd(b)-pd(a));
   const g=String(o.label).slice(0,90);return {g,place:o.country,sheets:out.slice(0,20).map(x=>drawingSheet(x,g))}}
-return {slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,folderCandidates,folderWall,EARCH,euroArchive,euroProjects,SW_COUNTRIES,sweepTasks,sweepPage,sweepCheck,sweepWall,US}}
+return {slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,photoSets,photoWall,folderCandidates,folderWall,EARCH,euroArchive,euroProjects,SW_COUNTRIES,sweepTasks,sweepPage,sweepCheck,sweepWall,US}}
 if(typeof module!=="undefined"&&module.exports)module.exports=PWEngine;

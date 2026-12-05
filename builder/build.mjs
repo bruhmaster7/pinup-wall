@@ -237,6 +237,22 @@ for (const kind of ["HABS", "HAER"]) {
     }
   }));
 }
+// HABS/HAER sites documented in photographs only: one state at a time, carrying on from where the last run stopped.
+if (on("habsphotos")) {
+  const states = Object.keys(E.US), jobs = []; for (const kind of ["HABS", "HAER"]) for (const st of states) jobs.push([kind, st]);
+  let i = meta.hp || 0, done = 0, made = 0;
+  while (done < jobs.length && Date.now() - t0 < SURVEY_MS * 0.8) {
+    const [kind, st] = jobs[i % jobs.length]; i++; done++;
+    try { const sets = (await E.photoSets(kind, st)).filter(x => !meta.done[x.code] && !meta.done["P " + x.code]);
+      await Promise.all([0, 1, 2].map(async () => { while (sets.length && Date.now() - t0 < SURVEY_MS) { const set = sets.shift();
+        try { const w = await E.photoWall(set); const stn = E.US[st] || "Other places";
+          const grp = groupFor(kind.toLowerCase() + "-" + E.slug(stn), `${kind === "HABS" ? "Historic American Buildings Survey" : "Historic American Engineering Record"} · ${stn}`, `Photographs and drawings made for the ${kind === "HABS" ? "Historic American Buildings Survey" : "Historic American Engineering Record"}, public domain.`);
+          if (addWall(grp, w)) { sw++; made++; maybeDeploy(); } meta.done["P " + set.code] = 1; } catch (e) {} } }));
+    } catch (e) { log(`${kind} ${st} photos: ${e.message}`); }
+    meta.hp = i % jobs.length;
+  }
+  log(`HABS/HAER photographs: ${done} states read, ${made} new photo walls.`);
+}
 if (Date.now() - t0 < SURVEY_MS && on("folders") && !resting("folders2", 3)) {
   const fc = (await E.folderCandidates()).filter(o => !meta.done["F " + o.name]);
   log(`Commons drawing folders: ${fc.length} new buildings.`); rest("folders2", !fc.length);
@@ -260,7 +276,7 @@ if (Date.now() - t0 < SURVEY_MS && on("sweep")) {
     const cand = (await E.sweepCheck(page.ids.filter(q => !hits.has(q)), E.SW_COUNTRIES[task[1]]).catch(() => []));
     seen += page.ids.length;
     await Promise.all([0, 1, 2].map(async () => { while (cand.length) { const o = cand.shift();
-      try { const w = await E.sweepWall(o); if (w) { const grp = groupFor("drawings-" + E.slug(o.country || "elsewhere"), `Drawing archive · ${o.country || "Elsewhere"}`, "Plans, sections, elevations and models of buildings, gathered from Wikimedia Commons. Public-domain sheets first.");
+      try { const w = await E.sweepWall({ ...o, photos: on("sweepphotos") }); if (w) { const grp = groupFor("drawings-" + E.slug(o.country || "elsewhere"), `Drawing archive · ${o.country || "Elsewhere"}`, "Plans, sections, elevations and models of buildings, gathered from Wikimedia Commons. Public-domain sheets first.");
         if (addWall(grp, w)) { added++; sw++; hits.add(o.q); maybeDeploy(); } } } catch (e) {} } }));
     // Next page, or next task (search results stop at 10,000; the "desc" pass covers the other end of big sets).
     const more = page.ids.length === 500 && st.off + 500 < 10000 && !(task[2] === "desc" && page.total <= 10000);
