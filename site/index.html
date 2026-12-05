@@ -744,6 +744,8 @@ const figOf=uid=>{if(uid==="sample")return{kind:"photo",src:"img/me.png",ar:366/
   return{kind:f.kind==="photo"&&okSrc(f.src)?"photo":(FIGS[f.kind]?f.kind:"stand"),src:f.src,ar:num(f.ar,.4),color:FCOL[f.color]?f.color:"ink",h:Math.max(36,Math.min(96,num(f.h,69)))}};
 const figInner=f=>f.kind==="photo"?`<img src="${esc(f.src)}" alt="Scale figure, ${fmt(f.h)} inches tall">`:figSvg(f.kind,f.color);
 const ftin=h=>Math.floor(h/12)+"′"+Math.round(h%12)+"″";
+// Profile editor preview: the figure beside a 24 × 36 in sheet, both to scale (96 in = 168 px).
+const figPreview=fg=>{const k=168/96,f=FIGS[fg.kind]||FIGS.stand;return `<div style="position:relative;width:150px;height:168px;border-bottom:2px solid var(--line,#888)"><span style="position:absolute;left:6px;bottom:${30*k}px;width:${24*k}px;height:${36*k}px;background:#f4f2ea;box-shadow:0 2px 6px #0004"></span><span style="position:absolute;left:${6+24*k+10}px;bottom:0;width:${fg.h*f.ar*k}px;height:${fg.h*k}px;color:var(--ink)">${figSvg(fg.kind,fg.color)}</span></div>`};
 let showFig=true;try{showFig=localStorage.getItem("pw-fig")!=="0"}catch(e){}
 const toast=m=>{const t=$("#toast");t.textContent=m;t.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display="none",2600)};
 
@@ -765,7 +767,8 @@ const ICONS={
 const initials=name=>{const p=String(name||"p w").trim().split(/\s+/);return [(p[0]||"p")[0]||"p",(p[1]||p[0]||"w")[p[1]?0:1]||"w"].map(c=>c.toLowerCase())};
 const iconSvg=(key,acc,name,label)=>{const ic=ICONS[key]||ICONS.pin;const a=ACCENTS.includes(acc)?acc:ACCENTS[0];
   return `<svg viewBox="0 0 400 400" role="img" aria-label="${esc(label||ic.n)}">${ic.d(a,initials(name))}</svg>`};
-const avatar=(uid,px)=>{const p=uid==="archive"?{icon:"blueprint",accent:"#E0261B"}:isPA(uid)?{icon:"wall",accent:"#E0261B"}:S.profiles.get(uid)||{};
+const avatar=(uid,px)=>{if(isPA(uid)){const a=archOf(uid),c=a&&[...a.projects.values()].map(x=>coverOf(x)).find(Boolean);if(c)return `<span class="av" style="width:${px}px;height:${px}px"><img ${SRC(c,px>60?250:120)} alt="" loading="lazy" style="object-fit:cover"></span>`}
+  const p=uid==="archive"?{icon:"blueprint",accent:"#E0261B"}:isPA(uid)?{icon:"wall",accent:"#E0261B"}:S.profiles.get(uid)||{};
   return `<span class="av" style="width:${px}px;height:${px}px">${okSrc(p.photo)?`<img src="${esc(p.photo)}" alt="" loading="lazy">`:iconSvg(p.icon,p.accent,nameOf(uid),"")}</span>`};
 
 /* ---------- state ---------- */
@@ -1204,7 +1207,7 @@ function vProject(v){
     ${mine?`<button class="btn mono" data-act="editThis">${arch?(p.sheets||[]).length?"Edit collection":"Add images":"Edit details"}</button>${arch?"":`<button class="btn mono" data-act="favThis">${((S.profiles.get(S.uid)||{}).favs||[]).includes(p.id)?"★ Favourite":"☆ Make favourite"}</button>`}`:(!arch&&!isPA(v.uid)&&S.uid&&S.canWrite!==false?`<button class="btn mono" data-act="report" title="Tell pinup.wall about inappropriate, graphic or stolen work">Report</button>`:"")}</div></div>
   <div class="wall" id="wall" aria-label="Pin-up wall"></div>
   <div class="wallbar"><span class="mono mute" id="wallHint">${(p.sheets||[]).length} ${arch?"works":"sheets"} at true relative size · click one to open it</span>
-    <button class="btn mono" id="arrBtn" aria-pressed="false">Rearrange</button><button class="btn mono" id="snapBtn" aria-pressed="true" hidden>Snap: on</button><button class="btn mono" id="resetBtn" hidden>Reset</button><button class="btn red mono" id="saveBtn" hidden>Save layout</button></div>
+    <button class="btn mono" id="figBtn" aria-pressed="true" hidden>Figure</button>${S.uid&&S.canWrite!==false?`<button class="btn mono" data-act="editFig">Change figure</button>`:""}<button class="btn mono" id="arrBtn" aria-pressed="false">Rearrange</button><button class="btn mono" id="snapBtn" aria-pressed="true" hidden>Snap: on</button><button class="btn mono" id="resetBtn" hidden>Reset</button><button class="btn red mono" id="saveBtn" hidden>Save layout</button></div>
   <div class="two" style="margin-top:32px"><section><h2 class="doto">Crits</h2>
    ${canCrit?`<form class="f" id="critForm" style="margin-bottom:20px">
      <label class="l"><span class="mono">Crit</span><textarea class="i" id="critText" maxlength="1200" placeholder="Leave a crit: what works, what would you push?">${esc(my.text||"")}</textarea></label>
@@ -1223,6 +1226,13 @@ function vEditProfile(){
       <button type="button" class="btn" id="pfNoPhoto" ${okSrc(p.photo)?"":"hidden"}>Use an icon instead</button></div></div></fieldset>
    <fieldset style="border:0;padding:0;margin:0"><legend class="mono" style="margin-bottom:10px">Or pick an icon</legend><div class="icons" role="radiogroup" aria-label="Icon">${Object.keys(ICONS).map(k=>`<button type="button" class="icon-opt" role="radio" data-icon="${k}" aria-checked="${p.icon===k}"><span class="av" style="width:88px;height:88px">${iconSvg(k,p.accent,nameOf(S.uid),ICONS[k].n)}</span><span class="mono" style="font-size:11px">${ICONS[k].n}</span></button>`).join("")}</div></fieldset>
    <fieldset style="border:0;padding:0;margin:0"><legend class="mono" style="margin-bottom:10px">Pin colour</legend><div style="display:flex;gap:12px" role="radiogroup" aria-label="Pin colour">${ACCENTS.map(c=>`<button type="button" class="swatch" role="radio" aria-label="${c}" data-acc="${c}" aria-checked="${p.accent===c}" style="background:${c}"></button>`).join("")}</div></fieldset>
+   ${(()=>{const fg={...DEFAULT_FIG,...(p.figure||{})};return `<fieldset style="border:0;padding:0;margin:0"><legend class="mono" style="margin-bottom:6px">Scale figure</legend>
+    <p class="mute" style="font-size:14px;margin:0 0 12px">Stands beside the sheets on your walls, and on precedent walls when you look at them, so anyone can read the real size.</p>
+    <div style="display:flex;gap:22px;align-items:flex-end;flex-wrap:wrap"><div id="fgPrev" aria-hidden="true">${figPreview(fg)}</div>
+     <div style="display:grid;gap:10px;min-width:240px">
+      <div role="radiogroup" aria-label="Pose" style="display:flex;gap:8px;flex-wrap:wrap">${Object.entries(FIGS).map(([k,f])=>`<button type="button" class="btn" role="radio" data-fk="${k}" aria-checked="${fg.kind===k}">${f.n}</button>`).join("")}</div>
+      <div role="radiogroup" aria-label="Figure colour" style="display:flex;gap:8px;flex-wrap:wrap">${Object.keys(FCOL).map(c=>`<button type="button" class="btn" role="radio" data-fc="${c}" aria-checked="${fg.color===c}">${c[0].toUpperCase()+c.slice(1)}</button>`).join("")}</div>
+      <label class="l" style="margin:0"><span class="mono">Height · <b id="fgH">${ftin(fg.h)}</b></span><input type="range" id="fgHt" min="48" max="84" step="1" value="${fg.h}" aria-label="Figure height in inches"></label></div></div></fieldset>`})()}
    <label class="l"><span class="mono">Display name</span><input class="i" id="pfName" maxlength="60" value="${esc(p.name||"")}" placeholder="Your name" autocomplete="name"></label>
    <label class="l"><span class="mono">School</span><input class="i" id="pfSchool" maxlength="80" value="${esc(p.school||"")}" placeholder="Carleton University"></label>
    <label class="l"><span class="mono">Bio</span><textarea class="i" id="pfBio" maxlength="300" placeholder="Third-year architecture. Light, ruins, reused mills.">${esc(p.bio||"")}</textarea></label>
@@ -1300,7 +1310,7 @@ function bind(v){
 async function act(a,v){
   if(a==="finder"){go({v:"finder"});return}
   if(a==="allArch"){go({v:"precedents"});return}
-  if(a==="startProfile"||a==="editProfile")go({v:"editProfile"});
+  if(a==="startProfile"||a==="editProfile"||a==="editFig")go({v:"editProfile"});
   if(a==="newProject"){draft=null;go({v:"editProject"})}
   if(a==="back")history.length&&go(S.uid&&S.profiles.has(S.uid)?{v:"profile",uid:S.uid}:{v:"feed"});
   if(a==="editThis"){draft=null;go({v:"editProject",id:v.id,arch:v.uid==="archive"})}
@@ -1327,6 +1337,10 @@ function bindProfileForm(){
     f.querySelectorAll("[data-icon]").forEach(x=>x.querySelector(".av").innerHTML=iconSvg(x.dataset.icon,cur.accent,nameOf(S.uid),ICONS[x.dataset.icon].n))});
   const prev=()=>{const tmp=S.profiles.get(S.uid);S.profiles.set(S.uid,{...cur});$("#pfPrev").innerHTML=avatar(S.uid,104);tmp?S.profiles.set(S.uid,tmp):S.profiles.delete(S.uid);$("#pfNoPhoto").hidden=!okSrc(cur.photo)};
   f.querySelectorAll("[data-icon]").forEach(b=>b.addEventListener("click",()=>{delete cur.photo;prev()}));
+  cur.figure={...DEFAULT_FIG,...(cur.figure||{})};const fgDraw=()=>{$("#fgPrev").innerHTML=figPreview(cur.figure);$("#fgH").textContent=ftin(cur.figure.h)};
+  f.querySelectorAll("[data-fk]").forEach(b=>b.onclick=()=>{cur.figure.kind=b.dataset.fk;f.querySelectorAll("[data-fk]").forEach(x=>x.setAttribute("aria-checked",String(x===b)));fgDraw()});
+  f.querySelectorAll("[data-fc]").forEach(b=>b.onclick=()=>{cur.figure.color=b.dataset.fc;f.querySelectorAll("[data-fc]").forEach(x=>x.setAttribute("aria-checked",String(x===b)));fgDraw()});
+  $("#fgHt").oninput=e=>{cur.figure.h=Math.max(48,Math.min(84,num(e.target.value,69)));fgDraw()};
   $("#pfNoPhoto").onclick=()=>{delete cur.photo;prev()};
   const pf=$("#pfPhoto");if(pf)pf.onchange=async()=>{const file=pf.files[0];if(!file)return;try{toast("Uploading…");const img=await loadImg(file);
       const n=Math.min(img.naturalWidth,img.naturalHeight),k=Math.min(1,480/n),c=document.createElement("canvas");c.width=c.height=Math.round(n*k);
@@ -1334,7 +1348,7 @@ function bindProfileForm(){
       const blob=await new Promise(r=>c.toBlob(r,"image/jpeg",.88));const r=await S.assets.upload(blob,{type:"image/jpeg"});cur.photo=(r.url||"/_blob/"+r.id);prev();toast("Looks good. Save to keep it.")}
     catch(e){toast(e&&e.code==="too_large"?"That photo is too big.":"That photo didn't upload.")}};
   f.onsubmit=async e=>{e.preventDefault();
-    const p={...(okSrc(cur.photo)?{photo:cur.photo}:{}),icon:ICONS[cur.icon]?cur.icon:"pin",accent:ACCENTS.includes(cur.accent)?cur.accent:ACCENTS[0],name:$("#pfName").value.trim().slice(0,60),school:$("#pfSchool").value.trim().slice(0,80),bio:$("#pfBio").value.trim().slice(0,300),favs:Array.isArray(cur.favs)?cur.favs.slice(0,4):[],since:cur.since||Date.now()};
+    const p={...(okSrc(cur.photo)?{photo:cur.photo}:{}),icon:ICONS[cur.icon]?cur.icon:"pin",accent:ACCENTS.includes(cur.accent)?cur.accent:ACCENTS[0],name:$("#pfName").value.trim().slice(0,60),school:$("#pfSchool").value.trim().slice(0,80),bio:$("#pfBio").value.trim().slice(0,300),favs:Array.isArray(cur.favs)?cur.favs.slice(0,4):[],since:cur.since||Date.now(),figure:{kind:FIGS[cur.figure.kind]?cur.figure.kind:"stand",color:FCOL[cur.figure.color]?cur.figure.color:"ink",h:Math.max(48,Math.min(84,num(cur.figure.h,69)))}};
     S.profiles.set(S.uid,p);go({v:"profile",uid:S.uid});await write("profiles/"+S.uid,p).then(()=>toast("Profile saved.")).catch(()=>{})};
 }
 
@@ -1445,7 +1459,10 @@ const shrink=(img,max)=>new Promise(res=>{const k=Math.min(1,max/Math.max(img.na
 function bindProject(v){
   const p=v.uid==="sample"?SAMPLE:findProject(v.uid,v.id);if(!p)return;
   const arch=v.uid==="archive";const mine=(v.uid===S.uid&&S.canWrite!==false)||(arch&&S.isOwner);
-  wallCtl=mountWall($("#wall"),p,{mine,fig:null,onSave:async (sheets,fp)=>{
+  // Student walls show their owner's scale figure; precedent and archive walls show yours (or a standard 5′9″ figure).
+  const owned=!arch&&!isPA(v.uid)&&S.profiles.has(v.uid),me=S.uid&&S.profiles.get(S.uid);
+  const fig=v.uid==="sample"?figOf("sample"):owned?figOf(v.uid):figOf(me&&me.figure?S.uid:"");
+  wallCtl=mountWall($("#wall"),p,{mine,fig,onSave:async (sheets,fp)=>{
     if(arch){const doc={...S.archive.get(p.id),sheets,...(fp?{fig:fp}:{})};delete doc.owner;S.archive.set(p.id,doc);await write("archive/"+p.id,doc).then(()=>toast("Layout saved.")).catch(()=>{});return}const list=(S.projects.get(S.uid)||[]).map(x=>x.id===p.id?(fp?{...x,sheets,fig:fp}:{...x,sheets}):x);S.projects.set(S.uid,list);await saveProjects(list).then(()=>toast("Layout saved.")).catch(()=>{})}});
   document.querySelectorAll("[data-sheet]").forEach(b=>b.onclick=()=>openLb(p,+b.dataset.sheet,null));
   const cf=$("#critForm");if(!cf)return;
@@ -1466,7 +1483,7 @@ function mountWall(el,proj,{mine,onSave,fig}){
   el.innerHTML=sheets.map((s,i)=>s.fig?`<button class="figure" data-i="${i}" data-fig="1" title="Scale figure, ${ftin(fig.h)}" aria-label="Scale figure, ${ftin(fig.h)} tall" style="color:var(--ink)">${figInner(fig)}</button>`:`<button class="sheet${s.paper?" paper":""}" data-i="${i}" style="--tilt:${(((i*7+3)%9)-4)*.11}deg" aria-label="${esc(s.t||"Sheet "+(i+1))}, ${fmt(s.w)} by ${fmt(s.h)} inches"><img ${SRC(s.src,960)} alt="" loading="lazy"></button>`).join("");
   const els=[...el.querySelectorAll(".sheet,.figure")];
   const figEl=el.querySelector(".figure");const figOn=()=>figEl&&!figEl.hidden;
-  const figBtn=$("#figBtn");if(!fig){if(figBtn)figBtn.hidden=true}else{const sf=()=>{figEl.hidden=!showFig;figBtn.setAttribute("aria-pressed",showFig);figBtn.textContent=showFig?"Figure: "+ftin(fig.h):"Figure: off"};sf();
+  const figBtn=$("#figBtn");if(!fig){if(figBtn)figBtn.hidden=true}else{if(figBtn)figBtn.hidden=false;const sf=()=>{figEl.hidden=!showFig;figBtn.setAttribute("aria-pressed",showFig);figBtn.textContent=showFig?"Figure: "+ftin(fig.h):"Figure: off"};sf();
     figBtn.onclick=()=>{showFig=!showFig;try{localStorage.setItem("pw-fig",showFig?"1":"0")}catch(e){}sf()}}
   let u=1,arr=false,snap=true,z=10;
   const ctl={dirty:false,dragging:false,destroy(){ro.disconnect();el.innerHTML=""}};
