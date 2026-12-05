@@ -694,6 +694,10 @@ async function moreSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json"
   while(SV.sn>=SV.next&&SV.got.has(SV.sn))SV.sn--;if(SV.sn<SV.next)return;const i=SV.sn--;SV.got.add(i);
   const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}
 window.pwLive.more=v=>v==="instagram"?igMore():v==="small"||v==="photosets"?moreSmall():moreSurvey();window.pwLive.small=()=>moreSmall();
+// Deep link from a search-engine page (/w/<k>/<slug>): load that one collection so the hash can open its wall.
+window.pwLive.deep=async k=>{const d=await packed(k);if(!d||!Array.isArray(d.walls))return false;const isD=x=>/^(Drawing|Model)/.test(String(x.s||""));
+  const a={k,n:d.title||k,b:1,w:d.walls.filter(w=>w&&(w.sheets||[]).length).map(w=>{const sh=w.sheets,nd=sh.filter(isD).length;return {g:w.g,c:sh.find(isD)||sh[0],n:Math.max(nd,w.n||0),p:sh.length-nd,...(w.t?{t:w.t}:{})}})};
+  const save=PW.pre;PW.pre=true;apply({arch:[a],hero:{}});PW.pre=save;return true};
 window.pwLive.page=async i=>{if(!SV.meta)SV.meta=await pre("data/survey/meta.json");if(SV.got.has(i))return;SV.got.add(i);const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}};
 // Small sets sit in the last pages of the survey. Load one of them early (a different one each day) so the home strips can mix them in.
 async function sampleSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");const n=SV.meta&&SV.meta.pages;if(!n||!(SV.meta.small>0))return;
@@ -951,6 +955,8 @@ function fromHash(){const h=location.hash.slice(1);if(!h.startsWith("p-"))return
   for(const p of allProjects())if(hk(p.owner+"|"+p.id)===t){S.view={v:"project",uid:p.owner,id:p.id};return true}
   for(const a of S.precArch.values()){if(hk(a.id)===t){S.view={v:"profile",uid:a.id};return true}for(const c of a.projects.values())if(hk(a.id+"|"+c.id)===t){S.view={v:"project",uid:a.id,id:c.id};return true}}
   for(const c of S.archive.values())if(c&&c.id&&hk("archive|"+c.id)===t){S.view={v:"project",uid:"archive",id:c.id};return true}return false}
+(()=>{const k=new URLSearchParams(location.search).get("k");if(!k||!location.hash.startsWith("#p-"))return;let n=0;
+  const go=async()=>{if(!window.pwLive||!pwLive.deep){if(n++<40)return setTimeout(go,250);return}await pwLive.deep(k);let m=0;const t=setInterval(()=>{if(fromHash()){clearInterval(t);render()}else if(++m>40)clearInterval(t)},250)};go()})();
 addEventListener("hashchange",()=>{if(history.state&&history.state.pw)return;if(fromHash())render()});
 addEventListener("popstate",e=>{const st=e.state&&e.state.pw;
   if(wallCtl&&wallCtl.dirty&&!confirmLeave()){try{history.pushState({pw:S.view,q:S.q||""},"",urlFor(S.view))}catch(x){}return}

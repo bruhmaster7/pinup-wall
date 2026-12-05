@@ -368,6 +368,17 @@ for (let i = 0; i < entries.length; i += PAGE) await fs.writeFile(`${S_DIR}/${pa
     g.walls.forEach((w, j) => { const a = ART.get(g.k + "|" + w.g); if (!a || !a.c) return; if (!ki.has(e.k)) { ki.set(e.k, ks.length); ks.push(e.k); }
       pts.push([a.c[0], a.c[1], a.y || 0, kind, ki.get(e.k), page, e.w[j] ? e.w[j].g : w.g]); }); });
   await fs.writeFile(`${OUT}/map.json`, JSON.stringify({ at: Date.now(), k: ks, w: pts })); if (pts.length) log(`Map: ${pts.length} walls with coordinates.`); }
+// Sitemaps for search engines: one URL per wall (/w/<collection>/<wall>), 40,000 per file, plus robots.txt.
+{ const sl = x => String(x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "x";
+  const xe = x => x.replace(/&/g, "&amp;").replace(/</g, "&lt;"), urls = [];
+  for (const e of entries) for (const w of e.w) urls.push(`${SITE}/w/${encodeURIComponent(e.k)}/${sl(w.g)}`);
+  await fs.mkdir("site/sitemaps", { recursive: true }); for (const f of await fs.readdir("site/sitemaps")) await fs.unlink("site/sitemaps/" + f).catch(() => {});
+  const day = new Date().toISOString().slice(0, 10), files = [];
+  for (let i = 0; i < urls.length; i += 40000) { const n = files.length; files.push(`${SITE}/sitemaps/${n}.xml`);
+    await fs.writeFile(`site/sitemaps/${n}.xml`, `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.slice(i, i + 40000).map(u => `<url><loc>${xe(u)}</loc></url>`).join("\n")}\n</urlset>\n`); }
+  await fs.writeFile("site/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n<sitemap><loc>${SITE}/</loc></sitemap>\n${files.map(f => `<sitemap><loc>${f}</loc><lastmod>${day}</lastmod></sitemap>`).join("\n")}\n</sitemapindex>\n`.replace(`<sitemap><loc>${SITE}/</loc></sitemap>\n`, ""));
+  await fs.writeFile("site/robots.txt", `User-agent: *\nAllow: /\nDisallow: /admin/\nSitemap: ${SITE}/sitemap.xml\n`);
+  log(`Sitemap: ${urls.length} wall pages in ${files.length} files.`); }
 meta.pages = pages; meta.groups = all.map(g => g.k); meta.walls = all.reduce((t, g) => t + g.walls.length, 0);
 meta.small = all.filter(g => g.k.startsWith("s-small-")).reduce((t, g) => t + g.walls.length, 0);
 meta.photo = all.filter(g => g.k.startsWith("s-photo-")).reduce((t, g) => t + g.walls.length, 0);
