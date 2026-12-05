@@ -311,5 +311,7 @@ async function sweepWall(o){const r=await api({action:"query",list:"categorymemb
   for(let i=0;i<named.length&&out.length<30;i+=40){for(const x of await files({titles:named.slice(i,i+40).join("|")},{draw:true,score:4}))if(!x.art&&!out.some(y=>y.title===x.title))out.push(x)}
   const pd=x=>/public domain|^pd|cc0/i.test(x.credit.licence)?1:0;out.sort((a,b)=>pd(b)-pd(a));
   const g=String(o.label).slice(0,90);return {g,place:o.country,sheets:out.slice(0,20).map(x=>drawingSheet(x,g))}}
-return {slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,photoSets,photoWall,folderCandidates,folderWall,EARCH,euroArchive,euroProjects,SW_COUNTRIES,sweepTasks,sweepPage,sweepCheck,sweepWall,US}}
+// Named Commons files (e.g. Wikidata's plan image) as drawing sheets.
+async function drawingsFor(titles,g){const t=titles.map(x=>/^File:/i.test(x)?x:"File:"+x).slice(0,40);if(!t.length)return [];return (await files({titles:t.join("|")},{draw:true,score:4})).filter(x=>!x.art).map(x=>drawingSheet(x,g))}
+return {drawingsFor,slug,buildIndex,buildArchitect,probe,surveySets,surveyWall,photoSets,photoWall,folderCandidates,folderWall,EARCH,euroArchive,euroProjects,SW_COUNTRIES,sweepTasks,sweepPage,sweepCheck,sweepWall,US}}
 if(typeof module!=="undefined"&&module.exports)module.exports=PWEngine;

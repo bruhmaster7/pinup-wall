@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import { execFile } from "node:child_process";
 const require = createRequire(import.meta.url);
 const PWEngine = require("./engine.js");
-const { articleTags, baseTags, langOf, indexable } = await import("./articles.mjs");
+const { articleTags, baseTags, langOf, indexable, wikidataTags } = await import("./articles.mjs");
 
 const SITE = process.env.SITE_URL || "https://pinup-wall.pages.dev";
 const OUT = "site/data";
@@ -117,14 +117,18 @@ const TAGS = new Map(), wallSrc = new Map();
 const FAIL = new Map(Object.entries((await pull("data/tags/fail.json")) || {}));
 // Article tags per wall ("collection|wall" -> {t: [tags], u: article link, at}), kept in 256 bundles.
 const ART = new Map(), ARTB = 256;
+const xtra = r => ({ ...(r.al && r.al.length ? { al: r.al } : {}), ...(r.ty && r.ty.length ? { ty: r.ty } : {}), ...(r.pl && r.pl.length ? { pl: r.pl } : {}), ...(r.cat ? { cat: r.cat } : {}) });
 await Promise.all([...Array(ARTB).keys()].map(async i => { const d = await pull(`data/articles/b${i}.json`); if (d) for (const [k, v] of Object.entries(d)) ART.set(k, v); }));
 if (ART.size) log(`Carried over article tags for ${ART.size} walls.`);
+// Drawings the finder turned up ("collection|wall" -> {at, name, sheets}), waiting for approval in admin.
+const FINDS = new Map(Object.entries((await pull("data/finds.json")) || {}));
 // Once: give TU Berlin and other Europeana-sourced images another try, now through Europeana's thumbnails.
 if (FAIL.get("__v") !== 2) { for (const k of [...FAIL.keys()]) if (/tu-berlin\.de|albertina\.at|landesarchiv-bw\.de/.test(k)) FAIL.delete(k); FAIL.set("__v", 2); }
 const tagsFor = (k, g, cover) => { const cnt = new Map();
   for (const s of (wallSrc.get(k + "|" + g) || (cover ? [cover] : []))) for (const id of String(TAGS.get(s) || "").split("|")[0].split(",").filter(Boolean)) cnt.set(id, (cnt.get(id) || 0) + 1);
   const t = [...cnt].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 8); return t.length ? t : undefined; };
 let surveyEntries = [], archEntries = [];
+const LIKE = new Map(), WT = new Map(); let LIKE_AT = 0;
 // A wall's search tags: what the images show, what its article says, and what its archive, place and captions say.
 const wallTags = (g, w, cover) => { const out = new Set(tagsFor(g.k, w.g, cover) || []), a = ART.get(g.k + "|" + w.g);
   if (a && a.t) for (const t of a.t) out.add(t);
@@ -135,6 +139,7 @@ async function writeTags() {
   await fs.mkdir(OUT + "/articles", { recursive: true });
   const ab = [...Array(ARTB)].map(() => ({})); for (const [k, v] of ART) ab[packOf(k) % ARTB][k] = v;
   await Promise.all(ab.map((d, i) => fs.writeFile(`${OUT}/articles/b${i}.json`, JSON.stringify(d))));
+  await fs.writeFile(`${OUT}/finds.json`, JSON.stringify(Object.fromEntries(FINDS)));
   await fs.mkdir(OUT + "/tags/idx", { recursive: true });
   const all = [...TAGS], SH = 20000; let shards = 0;
   for (let i = 0; i < all.length; i += SH) await fs.writeFile(`${OUT}/tags/c${shards++}.json`, JSON.stringify(Object.fromEntries(all.slice(i, i + SH))));
@@ -344,11 +349,83 @@ for (const [from, to] of Object.entries(CFG.merges || {})) { const [fk, fg] = fr
 const RN = Object.assign({}, CFG.renames || {});
 for (const g of groups.values()) for (const w of g.walls) { const key = g.k + "|" + w.g, a = ART.get(key);
   if (!RN[key] && a && a.n && a.n.toLowerCase() !== String(w.g).toLowerCase() && !/^Q\d+$/.test(a.n)) RN[key] = a.n; }
+// Approved finds: drawings the finder turned up and admin approved join their wall (up to 30 sheets).
+{ let added = 0; for (const [key, v] of Object.entries(CFG.finds || {})) { if (v === "no") continue; const f = FINDS.get(key); if (!f || !f.sheets) continue;
+    const [k, ...rest] = key.split("|"), g = groups.get(k), w = g && g.walls.find(x => x.g === rest.join("|")); if (!w) continue;
+    const ok = Array.isArray(v) ? new Set(v) : null, seen = new Set(w.sheets.map(x => x.src));
+    for (const x of f.sheets) if ((!ok || ok.has(x.src)) && !seen.has(x.src) && w.sheets.length < 30) { w.sheets.unshift(x); seen.add(x.src); added++; } }
+  if (added) log(`Finder: ${added} approved drawings added to their walls.`); }
+// One building under different names in different archives (e.g. "Rotes Rathaus" and "Berlin Town Hall"): a wall with no
+// Wikidata match joins the wall whose building lists its exact name among its labels and aliases. Short or generic names never match.
+{ const norm = x => String(x).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  const GENERIC = /^(the )?(house|church|chapel|villa|school|hall|tower|bridge|station|castle|palace|museum|library|town hall|city hall|rathaus|kirche|kerk|kyrka|eglise|iglesia|chiesa|farm|barn|mill|monument|building|residence|haus|huis|hus)( \d+)?$/;
+  const byName = new Map(), rk = k => k.startsWith("s-photo-") ? 2 : k.startsWith("s-small-") ? 1 : 0;
+  for (const g of [...groups.values()].sort((a, b) => rk(a.k) - rk(b.k))) for (const w of g.walls) { const a = ART.get(g.k + "|" + w.g); if (!a || !a.q) continue;
+    for (const n of [w.g, a.n, ...(a.al || [])]) { const m = norm(String(n || "").split(/,\s/)[0]); if (m.length >= 8 && m.includes(" ") && !GENERIC.test(m) && !byName.has(m)) byName.set(m, w); } }
+  let joined = 0;
+  for (const g of groups.values()) for (const w of [...g.walls]) { const a = ART.get(g.k + "|" + w.g); if (a && a.q) continue;
+    const t = byName.get(norm(String(w.g).split(/,\s/)[0])); if (!t || t === w) continue;
+    const seen = new Set(t.sheets.map(x => x.src)); for (const x of w.sheets) if (!seen.has(x.src) && t.sheets.length < 30) { t.sheets.push(x); seen.add(x.src); }
+    g.walls = g.walls.filter(x => x !== w); joined++; if (joined >= 2000) break; }
+  if (joined) log(`Names: ${joined} walls joined the same building under another name.`); }
+// Scale and sheet size read from captions: "1:100", "M 1:50", "Maßstab 1:200", 1/8" = 1'-0", and "45 x 60 cm".
+// A sheet with a known size hangs at that size; a known scale is shown with a scale bar when the sheet is opened.
+{ const NICE = new Set([1, 2, 5, 10, 20, 25, 33, 50, 75, 100, 125, 150, 192, 200, 250, 300, 400, 500, 600, 750, 1000, 1250, 1500, 2000, 2500, 5000, 10000, 25000]);
+  const KW = /(m\.?|massstab|maßstab|scale|skala|schaal|echelle|échelle|scala|escala|mst\.?)\s*$/i; let sc = 0, sz = 0;
+  for (const g of groups.values()) for (const w of g.walls) for (const x of w.sheets) { const t = `${x.s || ""} ${x.name || ""} ${x.t || ""}`;
+    if (!x.sc) { let m, r = 0; const re = /1\s*:\s*(\d{1,5}(?:[.,]\d{3})?)\b/g;
+      while ((m = re.exec(t))) { const n = +m[1].replace(/[.,]/g, ""); if (NICE.has(n) || KW.test(t.slice(0, m.index))) { r = n; break; } }
+      if (!r) { const i = t.match(/(\d+(?:\/\d+)?|\d+ \d+\/\d+)\s*(?:"|''|in\.?|inch(?:es)?)\s*=\s*1\s*(?:'|ft\.?|foot|feet)/i);
+        if (i) { const v = i[1].split(" ").reduce((s2, p2) => s2 + (p2.includes("/") ? +p2.split("/")[0] / +p2.split("/")[1] : +p2), 0); if (v > 0) r = Math.round(12 / v); } }
+      if (r > 0 && r <= 25000) { x.sc = r; sc++; } }
+    const d = t.match(/(\d{1,3}(?:[.,]\d)?)\s*[x×]\s*(\d{1,3}(?:[.,]\d)?)\s*(cm|mm|in)\b/i);
+    if (d && !x.pz) { const f = d[3].toLowerCase() === "cm" ? 1 / 2.54 : d[3].toLowerCase() === "mm" ? 1 / 25.4 : 1, a = +d[1].replace(",", ".") * f, b = +d[2].replace(",", ".") * f;
+      // Captions give height x width; keep the image's orientation either way.
+      if (a > 3 && b > 3 && a < 200 && b < 200) { const land = (x.w || 1) >= (x.h || 1), L = Math.max(a, b), S2 = Math.min(a, b); x.w = +(land ? L : S2).toFixed(1); x.h = +(land ? S2 : L).toFixed(1); x.pz = 1; sz++; } } }
+  if (sc || sz) log(`Scale: ${sc} sheets with a scale, ${sz} with a real sheet size.`); }
 const all = [...groups.values()].filter(g => g.walls.length);
+// Walls like this: for every wall, six others sharing its rarest tags (type, style, material, structure, period, place,
+// what the drawings show), favouring walls with more drawings and other collections. Stored on the wall as [collection, wall, cover, drawings].
+// Recomputed at most once an hour (the survey is rewritten after every phase).
+if (Date.now() - LIKE_AT > 60 * 60e3) { LIKE_AT = Date.now(); LIKE.clear(); WT.clear(); const tL = Date.now(), list = [], df = new Map(), isD = x => /^(Drawing|Model)/.test(x.s);
+  for (const g of all) for (const w of g.walls) { const c = w.sheets.find(isD) || w.sheets[0]; if (!c) continue; const t = wallTags(g, w, c) || [];
+    WT.set(g.k + "|" + w.g, t); if (t.length < 3) continue; const it = { g, w, c, t, n: w.sheets.filter(isD).length }; list.push(it); for (const x of new Set(t)) df.set(x, (df.get(x) || 0) + 1); }
+  const N = list.length, idf = x => Math.log(N / (df.get(x) || 1)), post = new Map(), MAXP = Math.max(200, Math.min(1500, N / 20));
+  list.forEach((it, i) => { for (const x of new Set(it.t)) if ((df.get(x) || 0) <= MAXP) { if (!post.has(x)) post.set(x, []); post.get(x).push(i); } });
+  for (let i = 0; i < N && Date.now() - tL < 6 * 60e3; i++) { const it = list[i], score = new Map();
+    const mine = [...new Set(it.t)].filter(x => post.has(x)).sort((a, b) => df.get(a) - df.get(b)).slice(0, 10);
+    for (const x of mine) { const wgt = idf(x); for (const j of post.get(x)) if (j !== i) score.set(j, (score.get(j) || 0) + wgt); }
+    const top = [...score].map(([j, v]) => { const o = list[j]; return [j, v * (1 + Math.log1p(o.n) / 3) * (o.g.k === it.g.k ? 0.8 : 1)]; }).filter(x => x[1] > 6).sort((a, b) => b[1] - a[1]);
+    const out = [], seenName = new Set([String(it.w.g).toLowerCase()]);
+    for (const [j] of top) { const o = list[j], nm = String(RN[o.g.k + "|" + o.w.g] || o.w.g); if (seenName.has(nm.toLowerCase())) continue; seenName.add(nm.toLowerCase());
+      out.push([o.g.k, nm, o.c.src, o.n]); if (out.length >= 6) break; }
+    if (out.length) LIKE.set(it.g.k + "|" + it.w.g, out); }
+  log(`Like this: ${LIKE.size} of ${N} walls have similar walls.`);
+}
+// Precedent studies: six walls of one building type from one century, from different collections where possible.
+// Candidates go to data/studies.json; only studies approved in admin appear on the site. Approvals and rejections
+// teach it which types and centuries to put forward first.
+{ const TYPESET = new Set(["cathedral", "church", "monastery", "mosque", "synagogue", "temple", "palace", "castle", "fortress", "villa", "house", "housing", "school", "university", "library", "museum", "theatre", "station", "airport", "bridge", "tower", "skyscraper", "hospital", "factory", "warehouse", "market", "town hall", "courthouse", "bank", "hotel", "office", "stadium", "pavilion", "garden", "cemetery", "monument", "lighthouse", "farm"]);
+  const ST = CFG.studies || {}, like = new Map(), bump = (k, v) => like.set(k, (like.get(k) || 0) + v);
+  for (const [id, v] of Object.entries(ST)) { const [ty, ce] = id.split("~"); const d = v === "ok" ? 1 : v === "no" ? -1 : 0; bump("t:" + ty, d); bump("c:" + ce, d); }
+  const by = new Map(), isD = x => /^(Drawing|Model)/.test(x.s);
+  for (const g of all) for (const w of g.walls) { const t = WT.get(g.k + "|" + w.g) || [], n = w.sheets.filter(isD).length; if (n < 3) continue;
+    const ty = t.find(x => TYPESET.has(x)), ce = t.find(x => /^\d{1,2}(st|nd|rd|th) century$/.test(x)); if (!ty || !ce) continue;
+    const id = ty + "~" + ce; if (!by.has(id)) by.set(id, []); by.get(id).push({ g, w, n, c: w.sheets.find(isD) }); }
+  const cands = [];
+  for (const [id, ws] of by) { if (ws.length < 6 || ST[id] === "no") continue; ws.sort((a, b) => b.n - a.n); const pick = [], ks = new Set();
+    for (const x of ws) if (!ks.has(x.g.k) && pick.length < 6) { pick.push(x); ks.add(x.g.k); } for (const x of ws) if (pick.length < 6 && !pick.includes(x)) pick.push(x);
+    const [ty, ce] = id.split("~"), sum = pick.reduce((t, x) => t + Math.min(x.n, 20), 0);
+    cands.push({ id, title: `${(t => t.charAt(0).toUpperCase() + t.slice(1))(/(ch|sh|ss|x)$/.test(ty) ? ty + "es" : /[^aeiou]y$/.test(ty) ? ty.slice(0, -1) + "ies" : /^(housing)$/.test(ty) ? ty : ty + "s")}, ${ce}`, n: ws.length, st: ST[id] || "", score: Math.round(sum * (1 + 0.4 * (like.get("t:" + ty) || 0) + 0.25 * (like.get("c:" + ce) || 0)) * 10) / 10,
+      w: pick.map(x => [x.g.k, RN[x.g.k + "|" + x.w.g] || x.w.g, x.c.src, x.n]) }); }
+  cands.sort((a, b) => (b.st === "ok") - (a.st === "ok") || b.score - a.score);
+  await fs.writeFile(`${OUT}/studies.json`, JSON.stringify({ at: Date.now(), studies: cands.filter(c => c.st === "ok"), pending: cands.filter(c => !c.st).slice(0, 80) }));
+  log(`Studies: ${cands.filter(c => c.st === "ok").length} approved, ${cands.filter(c => !c.st).length} waiting for review.`); }
+
 const bundles = new Map();
 for (const g of all) {
   // Stored once, as walls; the site turns them into sheets when a collection is opened.
-  const doc = { title: g.title, year: "", blurb: g.blurb, b: g.b, walls: g.walls.map(w => RN[g.k + "|" + w.g] ? { ...w, g: RN[g.k + "|" + w.g] } : w), dn: g.walls.reduce((t, w) => t + w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, 0) };
+  const doc = { title: g.title, year: "", blurb: g.blurb, b: g.b, walls: g.walls.map(w => { const l = LIKE.get(g.k + "|" + w.g), o = RN[g.k + "|" + w.g] ? { ...w, g: RN[g.k + "|" + w.g] } : { ...w }; if (l) o.l = l; return o; }), dn: g.walls.reduce((t, w) => t + w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, 0) };
   const b = packOf(g.k); if (!bundles.has(b)) bundles.set(b, {}); bundles.get(b)[g.k] = doc;
 }
 await fs.mkdir(`${OUT}/as`, { recursive: true });
@@ -474,14 +551,38 @@ if (ART_MS > 0 && on("articles")) {
   const tA = Date.now(), rank = k => k.startsWith("s-photo-") ? 2 : k.startsWith("s-small-") ? 1 : 0, todo = [];
   for (const g of [...groups.values()].sort((a, b) => rank(a.k) - rank(b.k))) for (const w of g.walls) { const key = g.k + "|" + w.g, a = ART.get(key);
     if (!a || (!a.u && Date.now() - (a.at || 0) > 30 * 864e5)) todo.push([g, w, key]); }
+  // Walls looked up before names, building types and plan images were kept: refresh those from Wikidata alone (cheap).
+  const refresh = [...ART.entries()].filter(([, a]) => a.q && a.v !== 2).map(([k]) => k);
+  if (refresh.length) { let n = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (refresh.length && Date.now() - tA < ART_MS / 2) { const key = refresh.shift(), a = ART.get(key);
+      try { const w = await wikidataTags(get, a.q); Object.assign(a, xtra(w), { v: 2 }); n++; } catch (e) {} } }));
+    log(`Articles: ${n} walls refreshed with Wikidata names, types and plan images; ${refresh.length} left.`); }
   log(`Articles: ${todo.length} walls to look up.`);
   let found = 0, none = 0;
   await Promise.all([0, 1, 2, 3].map(async () => { while (todo.length && Date.now() - tA < ART_MS) { const [g, w, key] = todo.shift();
     try { const r = await articleTags(get, { name: String(w.g).split(/,\s*/)[0].slice(0, 80), place: w.place || String(w.g).split(/,\s*/).slice(1).join(", "), lang: langOf(g.k) });
-      if (r) { ART.set(key, { t: r.tags, u: r.url, q: r.qid, n: r.name || "", ...(r.ll ? { c: r.ll } : {}), ...(r.y ? { y: r.y } : {}), at: Date.now() }); found++; } else { ART.set(key, { t: [], at: Date.now() }); none++; }
+      if (r) { ART.set(key, { t: r.tags, u: r.url, q: r.qid, n: r.name || "", ...(r.ll ? { c: r.ll } : {}), ...(r.y ? { y: r.y } : {}), ...xtra(r), v: 2, at: Date.now() }); found++; } else { ART.set(key, { t: [], at: Date.now() }); none++; }
       if ((found + none) % 500 === 0) { log(`Articles: ${found} found, ${none} without an article so far…`); maybeDeploy(); }
     } catch (e) {} } }));
   log(`Articles: ${found} walls tagged from an article, ${none} with none; ${todo.length} left for later runs.`);
+  await writeSurvey();
+}
+
+// 4c. Missing drawings: walls with photos but few drawings, whose building has a Commons category or a plan image on
+// Wikidata. Drawings found there wait in data/finds.json until they're approved in admin (Precedents → Finds).
+const FIND_MS = (+(process.env.FIND_MIN ?? 15)) * 60e3;
+if (FIND_MS > 0 && on("finder")) {
+  const tF = Date.now(), nd = w => w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, todo = [];
+  for (const g of groups.values()) for (const w of g.walls) { const key = g.k + "|" + w.g, a = ART.get(key), f = FINDS.get(key);
+    if (a && (a.cat || (a.pl && a.pl.length)) && nd(w) < 5 && (!f || Date.now() - (f.at || 0) > 30 * 864e5) && (CFG.finds || {})[key] !== "no") todo.push([g, w, key, a]); }
+  todo.sort((x, y) => y[1].sheets.length - x[1].sheets.length);
+  let hit = 0, looked = 0;
+  await Promise.all([0, 1, 2].map(async () => { while (todo.length && Date.now() - tF < FIND_MS) { const [g, w, key, a] = todo.shift(); looked++;
+    try { const have = new Set(w.sheets.map(x => x.src)), out = [];
+      for (const x of await E.drawingsFor(a.pl || [], w.g)) if (!have.has(x.src)) { out.push(x); have.add(x.src); }
+      if (a.cat) { const r = await E.sweepWall({ cat: a.cat, label: w.g, country: w.place || "" }); for (const x of (r && r.sheets) || []) if (/^(Drawing|Model)/.test(x.s) && !have.has(x.src)) { out.push(x); have.add(x.src); } }
+      FINDS.set(key, { at: Date.now(), name: w.g, sheets: out.slice(0, 20) }); if (out.length) hit++;
+    } catch (e) {} } }));
+  log(`Finder: ${looked} walls checked, ${hit} with drawings waiting for approval; ${todo.length} left.`);
   await writeSurvey();
 }
 

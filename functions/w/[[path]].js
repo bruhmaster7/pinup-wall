@@ -18,7 +18,7 @@ export async function onRequest({ request, env, params }) {
   const sheets = (w.sheets || []).slice(0, 30), nd = sheets.filter(x => /^(Drawing|Model)/.test(x.s || "")).length, np = sheets.length - nd;
   const kind = nd && np ? `${nd} drawing${nd > 1 ? "s" : ""} and ${np} photograph${np > 1 ? "s" : ""}` : nd ? `${nd} drawing${nd > 1 ? "s" : ""}` : `${np} photograph${np > 1 ? "s" : ""}`;
   const title = `${w.g} · ${kind} · pinup.wall`, desc = `${w.g}${w.place ? ", " + w.place : ""}: ${kind} from the ${archive}, free to use and credited, pinned as one wall on pinup.wall.`;
-  const cover = sheets.find(x => /^(Drawing|Model)/.test(x.s || "")) || sheets[0], app = `/?k=${encodeURIComponent(k)}#p-${hk(k + "|" + slug)}`;
+  const cover = sheets.find(x => /^(Drawing|Model)/.test(x.s || "")) || sheets[0], app = `/?k=${encodeURIComponent(k)}#p-${hk("pa:" + k + "|" + slug)}`;
   const ld = { "@context": "https://schema.org", "@type": "CollectionPage", name: w.g, description: desc, url: url.href,
     hasPart: sheets.slice(0, 12).map(x => ({ "@type": "ImageObject", contentUrl: x.full || x.src, caption: x.s || w.g, creditText: (x.credit || {}).author || archive, license: (x.credit || {}).url || undefined })) };
   const body = `<p class="k">pinup.wall · ${esc(doc.title || archive)}</p><h1>${esc(w.g)}</h1><p class="d">${esc(desc)}</p><p><a class="b" href="${esc(app)}">Open the wall on pinup.wall</a></p>

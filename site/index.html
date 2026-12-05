@@ -208,6 +208,14 @@ body.dragging::after{content:"Drop sheets to pin a project";position:fixed;inset
 .cite{margin-top:6px;font-size:12px;line-height:1.5;color:#DADAD6;max-width:900px}.cite button{background:none;border:1px solid #666;color:#eee;border-radius:999px;padding:2px 10px;margin-left:6px;cursor:pointer;font-size:11px}
 #pwmap .leaflet-tile-pane{filter:grayscale(1) contrast(.9) brightness(.95)}[data-pw="dark"] #pwmap .leaflet-tile-pane,html:not([data-pw="light"]) #pwmap .leaflet-tile-pane{filter:grayscale(1) invert(1) contrast(.85) brightness(.85)}@media(prefers-color-scheme:light){html:not([data-pw]) #pwmap .leaflet-tile-pane{filter:grayscale(1) contrast(.9) brightness(.95)}}
 .dtbar{margin:0 auto 18px;max-width:1200px}
+.lrow{display:flex;gap:14px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x mandatory}.lcard{flex:0 0 220px;scroll-snap-align:start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0;overflow:hidden;cursor:pointer;text-align:left;color:inherit;font:inherit}
+.lcard img{width:100%;height:150px;object-fit:contain;background:#f4f2ea;display:block}.lcard>span{display:grid;gap:2px;padding:10px 12px;font-size:14px}.lcard .mono{font-size:11px}
+.lcard .mosaic{display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:0;background:#f4f2ea}.lcard .mosaic img{height:74px}.lcard2{padding:0;cursor:pointer;color:inherit;font:inherit;border:1px solid var(--line)}
+.likes{margin-top:36px}
+.vmodal{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}.vpanel{background:var(--bg);color:var(--ink);border-radius:20px;max-width:1100px;width:100%;max-height:94vh;overflow:auto;padding:20px}
+.vhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.vbody{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(260px,1fr);gap:22px;align-items:start}
+.vstage{position:relative;background:var(--wall);border-radius:14px;display:grid;place-items:center;min-height:300px;padding:10px}.vstage canvas{max-width:100%;max-height:70vh;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.15)}
+.vstage #vMsg{position:absolute}.vform{display:grid;gap:12px}@media (max-width:760px){.vbody{grid-template-columns:1fr}}.scalebar{position:absolute;left:24px;bottom:24px;background:rgba(255,255,255,.92);color:#111;padding:6px 10px 8px;border-radius:8px;font:11px ui-monospace,monospace;pointer-events:none}.scalebar i{display:block;height:6px;border:1.5px solid #111;border-top:0;margin-top:4px;background:repeating-linear-gradient(90deg,#111 0 50%,transparent 50% 100%)}
 .mapbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:center;margin:0 0 12px}.mksw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
 .leaflet-popup-content{font-family:'Space Grotesk',sans-serif}
 .btn.xm{background:none;border-color:transparent;color:var(--mute);font-family:'Space Mono',monospace;font-size:12px}
@@ -653,7 +661,7 @@ const lget=k=>{try{const v=JSON.parse(localStorage.getItem(k)||"null");if(v&&Dat
 const lset=(k,d)=>{for(let i=0;i<2;i++){try{localStorage.setItem(k,JSON.stringify({t:Date.now(),d}));return}catch(e){try{Object.keys(localStorage).filter(x=>x.startsWith(DET)).slice(0,40).forEach(x=>localStorage.removeItem(x))}catch(_){}}}};
 const pre=async p=>{try{const r=await fetch(p,{cache:"no-cache"});if(r.ok)return await r.json()}catch(e){}return null};
 
-const PW={ok:null,stat:{},idx:{},det:{},busyK:new Set(),done:new Set(),k2q:{},built:new Set(),pre:false,t:0};
+const PW={like:{},ok:null,stat:{},idx:{},det:{},busyK:new Set(),done:new Set(),k2q:{},built:new Set(),pre:false,t:0};
 window.pwLive={open:k=>openArch(k),busy:k=>PW.busyK.has(k)};
 const emit=()=>{if(!PW.ok)return;clearTimeout(PW.t);PW.t=setTimeout(()=>{const all={};
     const add=(id,d)=>{const o=all[id]||(all[id]={sheets:[]});if(d.title&&!o.title){o.title=d.title;o.year=d.year||"";o.blurb=d.blurb||""}if(d.dn!=null)o.dn=Math.max(o.dn||0,d.dn);const seen=new Set(o.sheets.map(x=>(x.credit||{}).source));for(const s of d.sheets||[])if(!seen.has((s.credit||{}).source)){o.sheets.push(s);seen.add((s.credit||{}).source)}};
@@ -695,9 +703,10 @@ async function moreSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json"
   const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}
 window.pwLive.more=v=>v==="instagram"?igMore():v==="small"||v==="photosets"?moreSmall():moreSurvey();window.pwLive.small=()=>moreSmall();
 // Deep link from a search-engine page (/w/<k>/<slug>): load that one collection so the hash can open its wall.
-window.pwLive.deep=async k=>{const d=await packed(k);if(!d||!Array.isArray(d.walls))return false;const isD=x=>/^(Drawing|Model)/.test(String(x.s||""));
+window.pwLive.deep=async k=>{const d=await packed(k);if(!d||!Array.isArray(d.walls))return false;for(const w of d.walls)if(w.l)PW.like[k+"|"+w.g]=w.l;const isD=x=>/^(Drawing|Model)/.test(String(x.s||""));
   const a={k,n:d.title||k,b:1,w:d.walls.filter(w=>w&&(w.sheets||[]).length).map(w=>{const sh=w.sheets,nd=sh.filter(isD).length;return {g:w.g,c:sh.find(isD)||sh[0],n:Math.max(nd,w.n||0),p:sh.length-nd,...(w.t?{t:w.t}:{})}})};
   const save=PW.pre;PW.pre=true;apply({arch:[a],hero:{}});PW.pre=save;return true};
+window.pwLive.like=(k,g)=>PW.like[k+"|"+g]||null;window.pwLive.studies=()=>pre("data/studies.json");
 window.pwLive.page=async i=>{if(!SV.meta)SV.meta=await pre("data/survey/meta.json");if(SV.got.has(i))return;SV.got.add(i);const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}};
 // Small sets sit in the last pages of the survey. Load one of them early (a different one each day) so the home strips can mix them in.
 async function sampleSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");const n=SV.meta&&SV.meta.pages;if(!n||!(SV.meta.small>0))return;
@@ -714,7 +723,7 @@ async function packed(k){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");
   return pre("data/a/"+k+".json")}
 async function openArch(k){if(PW.done.has(k)||PW.busyK.has(k))return;PW.busyK.add(k);
   try{if(PW.built.has(k)||PW.pre){const d=k.startsWith("s-")?await packed(k):await pre("data/a/"+k+".json");
-      if(d&&Array.isArray(d.walls)&&!d.sheets)d.sheets=d.walls.flatMap(w=>(w.sheets||[]).map(x=>({...x,g:w.g,t:w.g})));
+      if(d&&Array.isArray(d.walls)){for(const w of d.walls)if(w.l)PW.like[k+"|"+w.g]=w.l;if(!d.sheets)d.sheets=d.walls.flatMap(w=>(w.sheets||[]).map(x=>({...x,g:w.g,t:w.g})))}
       if(d&&d.sheets){PW.det[k]=d;PW.done.add(k);return}}
     if(k.startsWith("s-"))return;
     const c=lget(DET+k);if(c){PW.det[k]=c;PW.done.add(k);return}
@@ -755,7 +764,7 @@ const orig=window.claude.use;window.claude.use=async n=>{const db=await orig(n);
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <div class="lb" id="lb" role="dialog" aria-modal="true" aria-labelledby="lbT">
-  <div class="stage" id="stage"><img id="big" alt=""></div>
+  <div class="stage" id="stage"><img id="big" alt=""></div><div class="scalebar" id="lbScale" hidden></div>
   <div class="lbt"><div class="cap"><div class="doto" style="font-size:26px" id="lbT"></div><div class="mono" style="color:#BDBDB8" id="lbS"></div><div id="lbC" style="font-size:13px;color:#DADAD6;margin-top:4px"></div></div><button id="lbX" class="mono">Close</button></div>
   <div class="lbf"><button id="lbP" aria-label="Previous sheet">‹</button><button id="lbO" aria-label="Zoom out">−</button><button id="lbF" class="mono">Fit</button><button id="lbI" aria-label="Zoom in">+</button><button id="lbN" aria-label="Next sheet">›</button></div>
 </div>
@@ -975,11 +984,13 @@ function draw(){
   $("#newBtn").hidden=!(S.uid&&S.db&&S.canWrite!==false);
   const chip=$("#meChip");chip.hidden=!hasMe;if(hasMe)chip.innerHTML=avatar(S.uid,36);
   if(wallCtl){wallCtl.destroy();wallCtl=null}
-  const fn={student:vFeed,instagram:vIG,igpost:vIGPost,small:vSmall,photosets:vPhotoSets,map:vMap,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
+  const fn={student:vFeed,instagram:vIG,igpost:vIGPost,small:vSmall,photosets:vPhotoSets,map:vMap,folder:vFolder,finder:vFinder,precedents:vPrecedents,study:vStudy,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
   const EX={feed:1,student:1,search:1,precedents:1,archive:1,instagram:1,map:1}[v.v];
   app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
   app.querySelectorAll("[data-xsrc]").forEach(b=>b.onclick=()=>{S.q="";$("#q").value="";S.lim=60;go({v:b.dataset.xsrc})});
+  app.querySelectorAll("[data-like]").forEach(b=>b.onclick=()=>openFromMap(b.dataset.like,null,b.dataset.g));
+  app.querySelectorAll("[data-study]").forEach(b=>b.onclick=()=>go({v:"study",id:b.dataset.study}));
   app.querySelectorAll("[data-dt]").forEach(b=>b.onclick=()=>{S.dt=b.dataset.dt||"";S.lim=60;render()});
   bindMore();if(v.v==='map')bindMap();else if(mapObj){mapObj.remove();mapObj=null}
   resolveNames();
@@ -1162,7 +1173,7 @@ function pinPack(list){const area=list.reduce((t,s)=>t+s.w*s.h,0);let W=Math.max
     let y=7;for(const r of rows){const rw=r.reduce((t,s)=>t+s.w,0)+4*(r.length-1);let xx=(W-rw)/2;const rh=Math.max(...r.map(s=>s.h));for(const s of r){s.x=Math.round(xx*4)/4;s.y=y;xx+=s.w+4}y+=rh+4}
     if(y+12<=W/1.3||W>=480)return {w:W,h:Math.ceil(y+12)}}}
 function hang(sheets){let di=0,pi=0;const out=sheets.map((s,i)=>{const land=num(s.w,24)>=num(s.h,18),isD=/^(Drawing|Model)/.test(String(s.s||""));
-    const k=i===0?"E":isD?["D","C","D","C","C"][di++%5]:["D","C","B","C"][pi++%4];const [a,b]=PAPER[k];return {...s,w:land?a:b,h:land?b:a,paper:true}});
+    const k=i===0?"E":isD?["D","C","D","C","C"][di++%5]:["D","C","B","C"][pi++%4];const [a,b]=PAPER[k];return s.pz?{...s,paper:true}:{...s,w:land?a:b,h:land?b:a,paper:true}});
   const order=out.slice(1).sort((a,b)=>b.h-a.h);const list=[out[0],...order].filter(Boolean);const wall=pinPack(list);return {sheets:list,wall}}
 const JUNK=/(26276060|Bahnhof_Potsdamer_Platz|BERLIN_WALL_SECTION|Short_section_of_the_Berlin_Wall|Gdansk_Shipyard_wall|West_section_of_ZBAD|HUA-1691|Bowenfels_Rail|Casa_Batll%C3%B3_front|File:CaB\.JPG|Syracuse_prim-vid|ANCExplorer|Torso_of_Elevation|Thangka|dinosaurs|BRA_1978_MiNr|Eduard_Gaertner|Uffizi_bild|Chigi_candlestick|Piombo_god_drawing|DETAIL_VIEW|VIEW_IN_ATTIC|SOUTH_FRONT_EXPOSURE|Church_of_St_Mary_Magdalene,_Reigate|Dehio_10_Dome_of_the_Rock|Plan_of_base_of_dome_LCCN|Juan_Bautista_de_Toledo|Parma_Palazzo_Ducale|Antonio_Gentile|Michelangelo_Second_design_for_wall_tomb|di_San_Secondo|CEDI-_ext_plan)/;
 function rebuildPrec(){const arch=new Map();const sl=x=>String(x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,48)||"x";
@@ -1263,10 +1274,115 @@ async function bindMap(){const el=$("#pwmap");if(!el)return;let L;try{[L,mapData
   $("#mapNear").onclick=()=>{if(!navigator.geolocation){toast("Your browser can't share your location.");return}navigator.geolocation.getCurrentPosition(p=>m.setView([p.coords.latitude,p.coords.longitude],12),()=>toast("Location not shared."))};
   setTimeout(()=>m.invalidateSize(),60)}
 // Opening a pin: load the data page that holds its collection, then open the wall.
-async function openFromMap(k,page,name){toast("Opening…");try{if(window.pwLive&&pwLive.page)await pwLive.page(page)}catch(e){}
+async function openFromMap(k,page,name){toast("Opening…");try{if(page==null){if(window.pwLive&&pwLive.deep)await pwLive.deep(k)}else if(window.pwLive&&pwLive.page)await pwLive.page(page)}catch(e){}
   const uid="pa:"+k,sl=x=>String(x).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,48)||"x";
   for(let i=0;i<40;i++){const a=archOf(uid);if(a&&a.projects&&a.projects.size){const id=a.projects.has(sl(name))?sl(name):[...a.projects.keys()].find(x=>x.startsWith(sl(name).slice(0,20)))||[...a.projects.keys()][0];go({v:"project",uid,id});return}await new Promise(r=>setTimeout(r,150))}
   toast("That wall isn't loaded yet. Try again in a moment.")}
+
+// Walls like this (from the builder): six walls sharing this one's rarest tags. Studies: approved sets of six.
+const likeRow=v=>{if(!isPA(v.uid)||!window.pwLive||!pwLive.like)return "";const p=findProject(v.uid,v.id);const l=p&&pwLive.like(v.uid.slice(3),p.title);if(!l||!l.length)return "";
+  return `<section class="sec likes"><h2 class="doto">Walls like this</h2><div class="lrow">${l.map(([k,g,src,n])=>`<button class="lcard" data-like="${esc(k)}" data-g="${esc(g)}"><img ${SRC(src,330)} alt="" loading="lazy"><span><b>${esc(g)}</b><span class="mono mute">${n?n+" drawing"+(n===1?"":"s"):"photos"}</span></span></button>`).join("")}</div></section>`};
+let STUDIES=null;const loadStudies=()=>STUDIES||(STUDIES=(window.pwLive&&pwLive.studies?pwLive.studies():Promise.resolve(null)).then(d=>{S.studies=(d&&d.studies)||[];render();return S.studies}));
+const studyStrip=()=>{loadStudies();const st=S.studies||[];if(!st.length)return "";
+  return `<section class="sec"><h2 class="doto">Precedent studies</h2><div class="lrow">${st.slice(0,12).map(x=>`<button class="lcard study" data-study="${esc(x.id)}"><span class="mosaic">${x.w.slice(0,4).map(w=>`<img ${SRC(w[2],200)} alt="" loading="lazy">`).join("")}</span><span><b>${esc(x.title)}</b><span class="mono mute">6 walls · ${x.n} in the archive</span></span></button>`).join("")}</div></section>`};
+function vStudy(v){loadStudies();const x=(S.studies||[]).find(y=>y.id===v.id);if(!x)return `<div class="empty mono">[ Loading study… ]</div>`;
+  return `<div class="head"><div><div class="mono mute">[ Precedent study ]</div><h1 class="doto">${esc(x.title)}</h1><p class="lede">Six walls compared side by side, chosen from ${x.n} in the archive, from different collections where possible.</p></div></div>
+  <div class="grid">${x.w.map(([k,g,src,n])=>`<button class="card lcard2" data-like="${esc(k)}" data-g="${esc(g)}"><img ${SRC(src,400)} alt="" loading="lazy" style="width:100%;aspect-ratio:4/3;object-fit:contain;background:#f4f2ea"><div style="padding:10px 12px;text-align:left"><b>${esc(g)}</b><div class="mono mute" style="font-size:12px">${n} drawing${n===1?"":"s"}</div></div></button>`).join("")}</div>`}
+
+// ── Video maker: a short promo of any wall, drawn in the site's own look (near-white ground, ink, the red dot, Doto titles,
+// Space Mono labels), then recorded in the browser. Scenes: title card → sheets pinned up one by one → close-ups with
+// credits → end card. Every sheet's author and licence stay on screen while it's shown, and all are listed at the end.
+const VFMT={reel:[1080,1920,"Reel 9:16"],square:[1080,1080,"Square 1:1"],wide:[1920,1080,"Wide 16:9"]};
+const vProxy=u=>location.protocol==="https:"&&/pages\.dev$|pinup/.test(location.host)?"/img?u="+encodeURIComponent(u):u;
+function vLoad(u){return new Promise(res=>{const tryOne=(src,next)=>{const im=new Image();im.crossOrigin="anonymous";im.onload=()=>res(im);im.onerror=()=>next?next():res(null);im.src=src};
+  tryOne(vProxy(u),()=>tryOne(u,null))})}
+const ease=t=>t<0?0:t>1?1:1-Math.pow(1-t,3),back=t=>{t=Math.max(0,Math.min(1,t));const c=1.70158;return 1+(c+1)*Math.pow(t-1,3)+c*Math.pow(t-1,2)};
+async function vPrepare(p,o){const pick=(p.sheets||[]).filter(x=>okSrc(x.src)).slice(0,o.max||8);const ims=await Promise.all(pick.map(x=>vLoad(sz(x.src,1280))));
+  return {sheets:pick.map((x,i)=>({...x,im:ims[i]})).filter(x=>x.im)}}
+function vLayout(sheets){const list=sheets.map(x=>{const r=x.im.naturalWidth/x.im.naturalHeight;return {x:0,y:0,w:r>=1?30:30*r,h:r>=1?30/r:30,s:x}});
+  const W0=Math.max(70,Math.sqrt(list.reduce((t,a)=>t+(a.w+4)*(a.h+4),0))*1.25);let W=W0;
+  for(;;W+=6){const rows=[];let row=[],x=6;for(const a of list){if(row.length&&x+a.w>W-6){rows.push(row);row=[];x=6}row.push(a);x+=a.w+4}if(row.length)rows.push(row);
+    let y=7;for(const r of rows){const rw=r.reduce((t,a)=>t+a.w,0)+4*(r.length-1);let xx=(W-rw)/2;const rh=Math.max(...r.map(a=>a.h));for(const a of r){a.x=xx;a.y=y+(rh-a.h)/2;xx+=a.w+4}y+=rh+4}
+    if(y+8<=W*1.1||W>W0*3)return {list,w:W,h:y+8}}}
+function vText(c,t,x,y,size,font,color,align,maxW){c.font=`${font==="doto"?"900":"400"} ${size}px ${font==="doto"?"Doto":font==="mono"?"'Space Mono'":"'Space Grotesk'"}, sans-serif`;c.fillStyle=color;c.textAlign=align||"left";c.textBaseline="alphabetic";
+  if(!maxW){c.fillText(t,x,y);return y}const words=String(t).split(" ");let line="",yy=y;for(const w of words){const test=line?line+" "+w:w;if(c.measureText(test).width>maxW&&line){c.fillText(line,x,yy);line=w;yy+=size*1.12}else line=test}c.fillText(line,x,yy);return yy}
+function vPin(c,x,y,r,a){c.save();c.globalAlpha=a;c.fillStyle="rgba(0,0,0,.18)";c.beginPath();c.arc(x+r*.25,y+r*.35,r,0,7);c.fill();c.fillStyle="#E0261B";c.beginPath();c.arc(x,y,r,0,7);c.fill();c.fillStyle="rgba(255,255,255,.45)";c.beginPath();c.arc(x-r*.3,y-r*.3,r*.3,0,7);c.fill();c.restore()}
+const credLine=s=>{const c=s.credit||{};return [c.author&&!/^unknown/i.test(c.author)?c.author:"",c.licence||""].filter(Boolean).join(" · ")};
+// Draws frame t (seconds) of a video lasting D seconds.
+function vFrame(c,W,H,t,D,V){const k=Math.min(W,H)/1080,T=t/D,ink="#141414",mute="#6B6B67",bg=V.dark?"#0B0B0B":"#FAFAF8",wallC=V.dark?"#1A1A1A":"#EDEDEA",fg=V.dark?"#F4F4F2":ink;
+  c.fillStyle=bg;c.fillRect(0,0,W,H);
+  const t1=D*.16,t2=D*.62,t3=D*.86,pad=72*k;
+  // 1. Title card
+  if(t<t1+.6){const a=t<t1?1:1-(t-t1)/.6,u=ease(t/(t1*.6));c.save();c.globalAlpha=a;
+    vText(c,`[ ${V.kicker} ]`,W/2,H*.40-40*k+(1-u)*30*k,30*k,"mono",V.dark?"#9A9A96":mute,"center");
+    const ty2=vText(c,V.title,W/2,H*.40+70*k+(1-u)*50*k,Math.min(110,Math.max(64,1400/Math.max(8,V.title.length)))*k,"doto",fg,"center",W-pad*2);
+    vPin(c,W/2,H*.40-130*k,22*k*back((t-.25)/.5),1);
+    if(V.tag){c.globalAlpha=a*ease((t-.5)/.6);vText(c,V.tag,W/2,ty2+80*k,34*k,"grotesk",V.dark?"#BDBDB8":"#3a3a38","center",W-pad*3)}c.restore()}
+  // 2. The wall: sheets fly up and get pinned, one after another; the view eases in.
+  const L=V.lay,n=L.list.length;
+  if(t>t1-.2&&t<t3+.6){const fitS=Math.min((W-pad*2)/L.w,(H-pad*4.2)/L.h),cx=W/2,cy=H/2-20*k;
+    let s=fitS,ox=cx-L.w*fitS/2,oy=cy-L.h*fitS/2,fade=t<t1?(t-(t1-.2))/.2:t>t3?1-(t-t3)/.6:1;
+    // close-ups: the camera travels to each sheet in turn
+    let focus=-1;if(t>t2&&n){const seg=(t3-t2)/Math.min(n,3),j=Math.min(Math.floor((t-t2)/seg),Math.min(n,3)-1),q=ease(((t-t2)-j*seg)/(seg*.45));focus=V.order[j];
+      const a=L.list[focus],zs=Math.min((W-pad*2)/a.w,(H-pad*5)/a.h);const tx=cx-(a.x+a.w/2)*zs,ty=cy-(a.y+a.h/2)*zs;
+      const prev=j===0?{s:fitS,x:ox,y:oy}:(()=>{const b=L.list[V.order[j-1]],bs=Math.min((W-pad*2)/b.w,(H-pad*5)/b.h);return {s:bs,x:cx-(b.x+b.w/2)*bs,y:cy-(b.y+b.h/2)*bs}})();
+      s=prev.s+(zs-prev.s)*q;ox=prev.x+(tx-prev.x)*q;oy=prev.y+(ty-prev.y)*q}
+    else{const z=1+.06*ease((t-t1)/(t2-t1));s=fitS*z;ox=cx-L.w*s/2;oy=cy-L.h*s/2}
+    c.save();c.globalAlpha=Math.max(0,Math.min(1,fade));c.fillStyle=wallC;const r=18*k;c.beginPath();c.roundRect(ox,oy,L.w*s,L.h*s,r);c.fill();
+    const per=(t2-t1)*.8/Math.max(1,n);
+    L.list.forEach((a,i)=>{const st=t1+i*per,u=Math.max(0,Math.min(1,(t-st)/(per*1.3)));if(u<=0)return;const e=back(u);
+      const x=ox+a.x*s,y=oy+a.y*s+(1-e)*H*.5,w=a.w*s,h=a.h*s,rot=(1-e)*(i%2?.12:-.12);
+      c.save();c.translate(x+w/2,y+h/2);c.rotate(rot);c.shadowColor="rgba(0,0,0,.22)";c.shadowBlur=24*k*(focus===i?1.6:1);c.shadowOffsetY=8*k;c.fillStyle="#fff";c.fillRect(-w/2,-h/2,w,h);c.shadowColor="transparent";
+      c.drawImage(a.s.im,-w/2+w*.03,-h/2+h*.03,w*.94,h*.94);c.restore();
+      if(u>.85)vPin(c,x+w/2,oy+a.y*s+10*k,Math.max(6,10*k*Math.min(1.6,s/fitS)),Math.min(1,(u-.85)/.15))});
+    // caption: on the wall, the count; in close-up, the sheet's caption and credit
+    const cap=focus>=0?L.list[focus].s:null;c.fillStyle=V.dark?"rgba(11,11,11,.82)":"rgba(250,250,248,.9)";c.fillRect(0,H-pad*2.1,W,pad*2.1);
+    if(cap){vText(c,String(cap.s||cap.t||"").slice(0,90),pad,H-pad*1.25,30*k,"grotesk",fg,"left",W-pad*2);vText(c,credLine(cap).slice(0,110),pad,H-pad*.5,22*k,"mono",V.dark?"#9A9A96":mute,"left")}
+    else{vText(c,`${n} sheet${n===1?"":"s"} · ${V.title}`.slice(0,80),pad,H-pad*1.2,30*k,"grotesk",fg,"left");vText(c,"Open archives · each image credited",pad,H-pad*.5,22*k,"mono",V.dark?"#9A9A96":mute,"left")}
+    c.restore()}
+  // 4. End card, with every image's credit
+  if(t>t3){const a=Math.min(1,(t-t3)/.6);c.save();c.globalAlpha=a;c.fillStyle=bg;c.fillRect(0,0,W,H);
+    c.font=`900 ${110*k}px Doto, sans-serif`;const lw=c.measureText("pinup.wall").width;vText(c,"pinup.wall",W/2+24*k,H*.36,110*k,"doto",fg,"center");vPin(c,W/2+24*k-lw/2-40*k,H*.36-34*k,24*k*back((t-t3-.2)/.5),1);
+    vText(c,V.cta||"Pin up your work. Find precedents.",W/2,H*.36+90*k,36*k,"grotesk",V.dark?"#BDBDB8":"#3a3a38","center",W-pad*2);
+    vText(c,V.url,W/2,H*.36+160*k,30*k,"mono","#E0261B","center");
+    const creds=[...new Set(L.list.map(x=>credLine(x.s)).filter(Boolean))].join("  ·  ");if(creds)vText(c,"Images: "+creds,W/2,H*.78,20*k,"mono",V.dark?"#9A9A96":mute,"center",W-pad*2);
+    c.restore()}}
+function vModal(p,v){let V=null,raf=0,t0=0,rec=null;const box=document.createElement("div");box.className="vmodal";box.setAttribute("role","dialog");box.setAttribute("aria-label","Make a video");
+  box.innerHTML=`<div class="vpanel"><div class="vhead"><b class="doto" style="font-size:26px">Make a video</b><button class="btn mono" data-vx>Close</button></div>
+   <div class="vbody"><div class="vstage"><canvas id="vCan"></canvas><div class="mono mute" id="vMsg">Loading the sheets…</div></div>
+    <form class="f vform"><label class="l"><span class="mono">Format</span><div class="seg" id="vFmt">${Object.entries(VFMT).map(([k2,f],i)=>`<button type="button" data-f="${k2}" aria-pressed="${i===0}">${f[2]}</button>`).join("")}</div></label>
+     <label class="l"><span class="mono">Length</span><div class="seg" id="vLen">${[10,15,20,30].map(s2=>`<button type="button" data-l="${s2}" aria-pressed="${s2===15}">${s2}s</button>`).join("")}</div></label>
+     <label class="l"><span class="mono">Ground</span><div class="seg" id="vBg"><button type="button" data-d="0" aria-pressed="true">Light</button><button type="button" data-d="1" aria-pressed="false">Dark</button></div></label>
+     <label class="l"><span class="mono">Title</span><input class="i" id="vTitle" maxlength="80" value="${esc(p.title||"")}"></label>
+     <label class="l"><span class="mono">Line under the title</span><input class="i" id="vTag" maxlength="120" value="${esc(p.blurb?String(p.blurb).split(". ")[0].slice(0,110):"")}"></label>
+     <label class="l"><span class="mono">End line</span><input class="i" id="vCta" maxlength="80" value="Pin up your work. Find precedents."></label>
+     <label class="l"><span class="mono">Sheets</span><input type="range" id="vMax" min="1" max="12" value="${Math.min(8,(p.sheets||[]).length||1)}"></label>
+     <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn mono" id="vPlay">Play</button><button type="button" class="btn solid mono" id="vRec">Record video</button></div>
+     <p class="mute" style="font-size:13px;margin:0" id="vNote">Recording runs in real time and saves the video to your device. Each image keeps its credit.</p></form></div></div>`;
+  document.body.appendChild(box);const can=box.querySelector("#vCan"),c=can.getContext("2d"),msg=box.querySelector("#vMsg");
+  const opt={f:"reel",len:15,dark:0};let prep=null;
+  const seg=(id,attr,fn)=>box.querySelectorAll(`#${id} button`).forEach(b=>b.onclick=()=>{box.querySelectorAll(`#${id} button`).forEach(x=>x.setAttribute("aria-pressed",String(x===b)));fn(b.dataset[attr]);setup()});
+  seg("vFmt","f",x=>opt.f=x);seg("vLen","l",x=>opt.len=+x);seg("vBg","d",x=>opt.dark=+x);
+  const close=()=>{cancelAnimationFrame(raf);if(rec&&rec.state!=="inactive")rec.stop();box.remove()};box.querySelector("[data-vx]").onclick=close;box.onclick=e=>{if(e.target===box)close()};
+  async function load(){const max=+box.querySelector("#vMax").value;msg.textContent="Loading the sheets…";msg.hidden=false;prep=await vPrepare(p,{max});
+    if(!prep.sheets.length){msg.textContent="These images can't be used in a video (their archive doesn't allow it).";return}msg.hidden=true;setup()}
+  function setup(){if(!prep||!prep.sheets.length)return;const [W,H]=VFMT[opt.f];can.width=W;can.height=H;const lay=vLayout(prep.sheets);
+    const order=lay.list.map((a,i)=>i).sort((a,b)=>/^(Drawing|Model)/.test(String(lay.list[b].s.s||""))-/^(Drawing|Model)/.test(String(lay.list[a].s.s||""))||lay.list[b].w*lay.list[b].h-lay.list[a].w*lay.list[a].h);
+    V={lay,order,title:box.querySelector("#vTitle").value||p.title||"",tag:box.querySelector("#vTag").value,cta:box.querySelector("#vCta").value,dark:opt.dark,
+      kicker:[p.kind||"Precedent",p.year,p.school].filter(Boolean).join(" · ").slice(0,60),url:(location.host+(isPA(v.uid)||v.uid?"/"+urlFor(v).replace(/^\//,""):"")).replace(/\/#/,"/#").slice(0,70)};
+    vFrame(c,W,H,opt.len*.5,opt.len,V)}
+  box.querySelectorAll("#vTitle,#vTag,#vCta").forEach(i=>i.oninput=setup);box.querySelector("#vMax").onchange=load;
+  function play(done){cancelAnimationFrame(raf);const [W,H]=VFMT[opt.f];t0=performance.now();const step=()=>{const t=(performance.now()-t0)/1000;vFrame(c,W,H,Math.min(t,opt.len),opt.len,V);if(t<opt.len)raf=requestAnimationFrame(step);else if(done)done()};step()}
+  box.querySelector("#vPlay").onclick=()=>V&&play();
+  box.querySelector("#vRec").onclick=()=>{if(!V)return;const note=box.querySelector("#vNote");
+    if(!can.captureStream||!window.MediaRecorder){note.textContent="This browser can't record video. Try Chrome, Edge or Safari 17+.";return}
+    const types=["video/mp4;codecs=avc1.42E01E","video/mp4","video/webm;codecs=vp9","video/webm"],type=types.find(x=>MediaRecorder.isTypeSupported(x));let stream;
+    try{stream=can.captureStream(30)}catch(e){note.textContent="Some images can't be recorded. Try fewer sheets.";return}
+    const chunks=[];rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:8e6});rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
+    rec.onstop=()=>{const blob=new Blob(chunks,{type:type.split(";")[0]}),a=document.createElement("a");a.href=URL.createObjectURL(blob);
+      a.download=`pinup-${String(V.title).toLowerCase().replace(/[^a-z0-9]+/g,"-").slice(0,40)||"wall"}-${opt.f}.${type.includes("mp4")?"mp4":"webm"}`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);note.textContent=`Saved ${a.download}.`};
+    note.textContent="Recording…";rec.start(250);play(()=>setTimeout(()=>rec.stop(),200))};
+  document.fonts.load("900 40px Doto").then(()=>document.fonts.load("40px 'Space Mono'")).then(load,load)}
 
 // Drawing-type filter: one tap narrows any precedent list or search to walls holding that kind of drawing (from their tags and captions).
 const DTYPES=[["plan","Plans",/\b(plan|siteplan|floor ?plans?|site ?plan|grundri(ss|ß)|plattegrond|planritning|pianta|planta)\b/],["section","Sections",/\b(section|sections|querschnitt|längsschnitt|schnitt|sektion|doorsnede|coupe|sezione)\b/],
@@ -1283,7 +1399,7 @@ function precProjects(){const out=[];for(const a of S.precArch.values())if(!a.sm
   return out.filter(p=>coverOf(p)).sort((x,y)=>(isDrawCover(y)-isDrawCover(x))||(Math.min(y._r,60)-Math.min(x._r,60))||(nDraw(y)-nDraw(x))||String(x.title).localeCompare(String(y.title)))}
 function vPrecedents(){const ps=precProjects().filter(dtOk),lim=S.lim||60;
   return `<div class="head"><div class="mono mute">[ Precedents ]</div><h1 class="doto">Precedents</h1><p class="lede">${ps.length.toLocaleString()} buildings, each pinned as a wall of plans, sections and elevations from open archives, with every image credited. More arrive as ${S.precArch.size.toLocaleString()} architects are worked through. Want more? Use <button class="link" type="button" data-act="finder">the finder</button>.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="small">Small sets (1–4 drawings)</button><button class="btn" data-xsrc="photosets">Photo sets</button></div></div>
-  ${dtBar()}${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading precedents…</div>`}`}
+  ${S.dt?"":studyStrip()}${dtBar()}${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading precedents…</div>`}`}
 function vPrecArch(uid){const a=archOf(uid);if(a&&window.pwLive)setTimeout(()=>pwLive.open(a.key),0);if(!a)return `<div class="empty">Loading precedents…</div>`;const nD=p=>p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length;const ps=[...a.projects.values()].sort((x,y)=>nD(y)-nD(x)||(y.created||0)-(x.created||0));
   return `<div class="head"><div><div class="mono mute">[ Precedents · ${esc(a.year||"")} ]</div><h1 class="doto">${esc(a.title)}</h1><p class="lede">${esc(a.blurb||"")}</p>
     <p class="mono mute" style="font-size:12px;margin:10px 0 0">[ ${ps.length} building${ps.length===1?"":"s"} · drawings and photos from Wikimedia Commons ]</p>${window.pwLive&&pwLive.busy(a.key)?`<p class="mono mute" style="font-size:12px;margin:6px 0 0">[ finding more buildings and drawings… ]</p>`:""}
@@ -1342,7 +1458,8 @@ function vProject(v){
     ${mine?`<button class="btn mono" data-act="editThis">${arch?(p.sheets||[]).length?"Edit collection":"Add images":"Edit details"}</button>${arch?"":`<button class="btn mono" data-act="favThis">${((S.profiles.get(S.uid)||{}).favs||[]).includes(p.id)?"★ Favourite":"☆ Make favourite"}</button>`}`:(!arch&&!isPA(v.uid)&&S.uid&&S.canWrite!==false?`<button class="btn mono" data-act="report" title="Tell pinup.wall about inappropriate, graphic or stolen work">Report</button>`:"")}</div></div>
   <div class="wall" id="wall" aria-label="Pin-up wall"></div>
   <div class="wallbar"><span class="mono mute" id="wallHint">${(p.sheets||[]).length} ${arch?"works":"sheets"} at true relative size · click one to open it</span>
-    <button class="btn mono" id="figBtn" aria-pressed="true" hidden>Figure</button>${S.uid&&S.canWrite!==false?`<button class="btn mono" data-act="editFig">Change figure</button>`:""}<button class="btn mono" id="arrBtn" aria-pressed="false">Rearrange</button><button class="btn mono" id="snapBtn" aria-pressed="true" hidden>Snap: on</button><button class="btn mono" id="resetBtn" hidden>Reset</button><button class="btn red mono" id="saveBtn" hidden>Save layout</button></div>
+    <button class="btn mono" id="figBtn" aria-pressed="true" hidden>Figure</button>${S.uid&&S.canWrite!==false?`<button class="btn mono" data-act="editFig">Change figure</button>`:""}<button class="btn mono" id="arrBtn" aria-pressed="false">Rearrange</button><button class="btn mono" data-act="video">Make video</button><button class="btn mono" id="snapBtn" aria-pressed="true" hidden>Snap: on</button><button class="btn mono" id="resetBtn" hidden>Reset</button><button class="btn red mono" id="saveBtn" hidden>Save layout</button></div>
+  ${likeRow(v)}
   <div class="two" style="margin-top:32px"><section><h2 class="doto">Crits</h2>
    ${canCrit?`<form class="f" id="critForm" style="margin-bottom:20px">
      <label class="l"><span class="mono">Crit</span><textarea class="i" id="critText" maxlength="1200" placeholder="Leave a crit: what works, what would you push?">${esc(my.text||"")}</textarea></label>
@@ -1442,7 +1559,7 @@ function bind(v){
     const c=$("#cpB");if(c)c.onclick=async()=>{try{await navigator.clipboard.writeText("javascript:"+encodeURIComponent(FINDER));toast("Copied. Make a new bookmark and paste it as the address.")}catch(e){toast("Copy was blocked here. Drag the red button instead.")}};
     const pb=$("#pasteBox");if(pb)pb.onclick=()=>{pb.focus();toast("Now press "+(/Mac|iPhone|iPad/.test(navigator.platform)?"⌘V":"Ctrl+V")+".")}}
 }
-async function act(a,v){
+async function act(a,v){if(a==="video"){const p=v.uid==="sample"?SAMPLE:findProject(v.uid,v.id);if(p)vModal(p,v);return}
   if(a==="finder"){go({v:"finder"});return}
   if(a==="allArch"){go({v:"precedents"});return}
   if(a==="startProfile"||a==="editProfile"||a==="editFig")go({v:"editProfile"});
@@ -1685,14 +1802,17 @@ function mountWall(el,proj,{mine,onSave,fig}){
 /* ---------- lightbox ---------- */
 const lb=$("#lb"),stage=$("#stage"),big=$("#big");let LB=null,v={s:1,x:0,y:0},fitS=1,lastF=null;
 const vw=()=>stage.clientWidth,vh=()=>stage.clientHeight;
-const apply=a=>{big.classList.toggle("anim",!!a);big.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.s})`};
+// Scale bar: on a sheet whose scale and real size are known, 1 m on the building = (1000 / scale) mm on the paper.
+const scaleBar=()=>{const el=$("#lbScale");if(!el)return;const x=LB&&LB.list[LB.i];if(!x||!x.sc||!x.pz){el.hidden=true;return}
+  const pxPerM=(1000/x.sc/25.4)/x.w*LB.pw*v.s;let m=[0.5,1,2,5,10,20,50,100,200,500,1000].find(n=>n*pxPerM>=70)||1000;el.hidden=false;el.innerHTML=`1:${x.sc} · ${m<1?m*100+" cm":m+" m"}<i style="width:${Math.round(m*pxPerM)}px"></i>`};
+const apply=a=>{big.classList.toggle("anim",!!a);big.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.s})`;scaleBar()};
 function fit(a){const pad=vw()<600?12:48;fitS=Math.min((vw()-pad*2)/LB.pw,(vh()-160)/LB.ph);v={s:fitS,x:(vw()-LB.pw*fitS)/2,y:(vh()-LB.ph*fitS)/2+8};apply(a)}
 function zoomAt(f,px,py,a){const ns=Math.max(fitS,Math.min(fitS*12,v.s*f));f=ns/v.s;v.x=px-(px-v.x)*f;v.y=py-(py-v.y)*f;v.s=ns;apply(a)}
 // "How to cite": author, title, year, licence, source and where it was found, in one line people can copy into a reference list.
 const citeText=s=>{const c=s.credit||{},yr=(String(s.s||"").match(/\b(1[2-9]\d\d|20[0-2]\d)\b/)||[])[1],t=String(s.t||"Untitled").replace(/\s+/g," ").trim(),d=new Date().toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"});
   const au=String(c.author||"").replace(/\s+/g," ").trim();
   return [`${au&&!/^unknown/i.test(au)?au+", ":""}“${t}”${yr?" ("+yr+")":""}.`,c.licence?c.licence+".":"",c.source?c.source+".":"",`Via pinup.wall, ${location.href.split("#")[0]}${location.hash}, accessed ${d}.`].filter(Boolean).join(" ")};
-function show(i,from){const s=LB.list[i];LB.i=i;$("#lbT").textContent=s.t||"Sheet "+(i+1);$("#lbS").textContent=(s.credit?(s.s||""):`${fmt(s.w)} × ${fmt(s.h)} in${s.s?" · "+s.s:""}`)+` · ${i+1}/${LB.list.length}`;$("#lbC").innerHTML=(s.credit?credHtml(s.credit):"")+`<div class="cite"><span class="mono" style="color:#BDBDB8">How to cite:</span> <span id="lbCiteT">${esc(citeText(s))}</span> <button class="mono" id="lbCite" type="button">Copy</button></div>`;{const cb=$("#lbCite");if(cb)cb.onclick=async e=>{e.stopPropagation();try{await navigator.clipboard.writeText(citeText(s));cb.textContent="Copied"}catch(x){cb.textContent="Select and copy"}}}
+function show(i,from){const s=LB.list[i];LB.i=i;$("#lbT").textContent=s.t||"Sheet "+(i+1);$("#lbS").textContent=(s.credit?(s.s||""):`${fmt(s.w)} × ${fmt(s.h)} in${s.s?" · "+s.s:""}`)+(s.sc?` · Scale 1:${s.sc}`:"")+` · ${i+1}/${LB.list.length}`;$("#lbC").innerHTML=(s.credit?credHtml(s.credit):"")+`<div class="cite"><span class="mono" style="color:#BDBDB8">How to cite:</span> <span id="lbCiteT">${esc(citeText(s))}</span> <button class="mono" id="lbCite" type="button">Copy</button></div>`;{const cb=$("#lbCite");if(cb)cb.onclick=async e=>{e.stopPropagation();try{await navigator.clipboard.writeText(citeText(s));cb.textContent="Copied"}catch(x){cb.textContent="Select and copy"}}}
   LB.pw=1600;LB.ph=1600*s.h/s.w;big.style.width=LB.pw+"px";big.style.height=LB.ph+"px";big.alt=s.t||"";big.src=sz(s.src,1280);
   const full=okSrc(s.full)?s.full:s.src;if(full&&full!==sz(s.src,1280)){const im=new Image();im.onload=()=>{if(LB&&LB.i===i)big.src=full};im.src=full}
   if(from&&!matchMedia("(prefers-reduced-motion: reduce)").matches){const r=from.getBoundingClientRect();v={s:r.width/LB.pw,x:r.left,y:r.top};apply(false);big.getBoundingClientRect();fit(true)}else fit(false)}

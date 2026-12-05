@@ -54,7 +54,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 (()=>{
 const SB_URL="https://gzcnkkazatenkbcpxuqi.supabase.co",SB_KEY="sb_publishable_9aInxcousPj2SHk54c1UGA_9XegfQ7w",REPO="bruhmaster7/pinup-wall";
-const SOURCES=[["architects","Architect walls (Wikidata, Commons, museums)"],["tub","Architekturmuseum TU Berlin"],["arkdes","ArkDes, Sweden"],["albertina","Albertina, Vienna"],["labw","Landesarchiv Baden-Württemberg"],["fotothek","Deutsche Fotothek"],["rijks","Rijksmuseum"],["habs","Historic American Buildings Survey"],["haer","Historic American Engineering Record"],["folders","Wikimedia Commons drawing folders"],["sweep","Building sweep (Wikidata + Commons)"],["instagram","Instagram highlights"],["habsphotos","HABS/HAER photo sets (sites with photographs only)"],["sweepphotos","Building sweep photo sets (Commons)"],["articles","Article tags (Wikipedia and Wikidata, 10+ tags per wall)"]];
+const SOURCES=[["finder","Missing-drawing finder (Commons categories, Wikidata plan images)"],["architects","Architect walls (Wikidata, Commons, museums)"],["tub","Architekturmuseum TU Berlin"],["arkdes","ArkDes, Sweden"],["albertina","Albertina, Vienna"],["labw","Landesarchiv Baden-Württemberg"],["fotothek","Deutsche Fotothek"],["rijks","Rijksmuseum"],["habs","Historic American Buildings Survey"],["haer","Historic American Engineering Record"],["folders","Wikimedia Commons drawing folders"],["sweep","Building sweep (Wikidata + Commons)"],["instagram","Instagram highlights"],["habsphotos","HABS/HAER photo sets (sites with photographs only)"],["sweepphotos","Building sweep photo sets (Commons)"],["articles","Article tags (Wikipedia and Wikidata, 10+ tags per wall)"]];
 const $=s=>document.querySelector(s),app=$("#app");
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const fmt=n=>(+n||0).toLocaleString();
@@ -126,7 +126,7 @@ const reports=()=>(S.docs.reports||[]).flatMap(d=>((d.data||{}).items||[]).map((
 const cover=p=>{const s=(p.sheets||[])[0];return s&&(s.url||s.src)||""};
 
 // ---------- views ----------
-const TABS=[["overview","Overview"],["reports","Reports"],["student","Student work"],["people","People"],["precedents","Precedents"],["sources","Sources"],["duplicates","Duplicates"],["builder","Builder"],["instagram","Instagram"],["settings","Settings"]];
+const TABS=[["overview","Overview"],["reports","Reports"],["student","Student work"],["people","People"],["precedents","Precedents"],["sources","Sources"],["duplicates","Duplicates"],["studies","Studies"],["finds","Finds"],["builder","Builder"],["instagram","Instagram"],["settings","Settings"]];
 function render(){
   const nRep=reports().length;
   app.innerHTML=`<header><h1>pinup<b>.</b>wall admin</h1><div class="row"><span class="mono mute">Sign-in off</span><a class="mono" href="/" target="_blank" rel="noopener">Open site</a></div></header>
@@ -225,6 +225,30 @@ V.duplicates=()=>{const d=S.dedupe;return `<h2>Duplicates</h2><p class="lede">Th
   ${d?`<div class="tiles"><div class="tile"><div class="mono mute">Repeated images removed</div><div class="v">${fmt(d.sheets)}</div></div><div class="tile"><div class="mono mute">Walls merged</div><div class="v">${fmt((d.merged||[]).filter(m=>!/kept both/.test(m[1])).length)}</div></div><div class="tile"><div class="mono mute">Walls too small after</div><div class="v">${fmt(d.walls)}</div></div><div class="tile"><div class="mono mute">Hidden by you</div><div class="v">${fmt(d.hidden)}</div></div></div>
   <p class="mono mute">Last check ${ago(d.at)}. Fingerprints exist only for images the tagger has seen, so more repeats are caught as tagging goes on.</p>
   <h3>Merges</h3><table><thead><tr><th>From</th><th>Into</th></tr></thead><tbody>${(d.merged||[]).slice().reverse().slice(0,300).map(m=>`<tr><td>${esc(m[0])}</td><td>${esc(m[1])}</td></tr>`).join("")||`<tr><td colspan="2" class="mute">None yet.</td></tr>`}</tbody></table>`:`<p class="mute">No report yet. It appears after the builder's next update.</p>`}`};
+
+// Studies: the builder proposes sets of six walls (one building type, one century). Approved ones show on the site; your
+// approvals and rejections decide which types and centuries it proposes first.
+const ADM_IMG=u=>/upload\.wikimedia\.org/.test(u)&&!/\/thumb\//.test(u)?u.replace(/\/commons\/(.)\/(..)\/([^/]+)$/,"/commons/thumb/$1/$2/$3/200px-$3"):u;
+V.studies=()=>{if(!S.studyData){pub("data/studies.json").then(d=>{S.studyData=d||{studies:[],pending:[]};render()});return `<h2>Studies</h2><p class="mute">Loading…</p>`}
+  const st=S.cfg.studies||{},d=S.studyData,row=(x,mode)=>`<div class="card" style="padding:14px;margin-bottom:12px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><div><b>${esc(x.title)}</b> <span class="mono mute">${x.n} walls in the archive · score ${x.score}</span></div>
+    <div style="display:flex;gap:8px">${mode==="ok"?`<button class="btn" data-st="${esc(x.id)}" data-v="">Take down</button>`:`<button class="btn solid" data-st="${esc(x.id)}" data-v="ok">Approve</button><button class="btn" data-st="${esc(x.id)}" data-v="no">Reject</button>`}</div></div>
+    <div style="display:flex;gap:8px;margin-top:10px;overflow-x:auto">${x.w.map(([k,g,src,n])=>`<figure style="margin:0;flex:0 0 130px"><img src="${esc(ADM_IMG(src))}" alt="" loading="lazy" style="width:130px;height:96px;object-fit:contain;background:#f4f2ea;border-radius:6px"><figcaption style="font-size:12px">${esc(g)}<br><span class="mono mute">${n} dwg</span></figcaption></figure>`).join("")}</div></div>`;
+  const live=(d.studies||[]).filter(x=>st[x.id]==="ok"),pend=(d.pending||[]).filter(x=>!st[x.id]);
+  return `<h2>Studies</h2><p class="lede">Sets of six walls of one building type from one century. Approve the good ones to put them on the site's Precedents page; reject the rest. The next build puts types and centuries you approve first. Changes made here show after the next build.</p>
+   <h3>On the site (${live.length})</h3>${live.map(x=>row(x,"ok")).join("")||`<p class="mute">None yet.</p>`}
+   <h3>Waiting for review (${pend.length})</h3>${pend.slice(0,40).map(x=>row(x,"")).join("")||`<p class="mute">Nothing waiting.</p>`}`};
+B.studies=()=>$("#main").querySelectorAll("[data-st]").forEach(b=>b.onclick=async()=>{S.cfg.studies=S.cfg.studies||{};const v=b.dataset.v;if(v)S.cfg.studies[b.dataset.st]=v;else delete S.cfg.studies[b.dataset.st];await saveCfg(" ");render()});
+// Finds: drawings the finder turned up for walls short of drawings. Approve all, pick some, or reject the wall's finds.
+V.finds=()=>{if(!S.findData){pub("data/finds.json").then(d=>{S.findData=d||{};render()});return `<h2>Finds</h2><p class="mute">Loading…</p>`}
+  const dec=S.cfg.finds||{},ent=Object.entries(S.findData).filter(([k,f])=>f.sheets&&f.sheets.length&&!dec[k]),done=Object.entries(S.findData).filter(([k,f])=>dec[k]&&dec[k]!=="no");
+  S.pick=S.pick||{};
+  return `<h2>Finds</h2><p class="lede">Drawings found in Commons for walls that only had photos or a few drawings. Click images to pick some, or approve them all. Approved drawings join their wall at the next build.</p>
+   <p class="mono mute">${ent.length} walls waiting · ${done.length} approved</p>
+   ${ent.slice(0,40).map(([k,f])=>`<div class="card" style="padding:14px;margin-bottom:12px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><div><b>${esc(f.name)}</b> <span class="mono mute">${esc(k.split("|")[0])} · ${f.sheets.length} found</span></div>
+     <div style="display:flex;gap:8px"><button class="btn solid" data-fd="${esc(k)}" data-v="all">${(S.pick[k]||[]).length?`Approve ${(S.pick[k]||[]).length} picked`:"Approve all"}</button><button class="btn" data-fd="${esc(k)}" data-v="no">Reject</button></div></div>
+     <div style="display:flex;gap:8px;margin-top:10px;overflow-x:auto">${f.sheets.map(x=>`<button data-fp="${esc(k)}" data-src="${esc(x.src)}" aria-pressed="${(S.pick[k]||[]).includes(x.src)}" title="${esc(x.s||"")}" style="flex:0 0 140px;padding:0;border:2px solid ${(S.pick[k]||[]).includes(x.src)?"#E0261B":"transparent"};border-radius:8px;background:none;cursor:pointer"><img src="${esc(ADM_IMG(x.src))}" alt="${esc(x.s||"")}" loading="lazy" style="width:136px;height:100px;object-fit:contain;background:#f4f2ea;border-radius:6px;display:block"><span style="display:block;font-size:11px;text-align:left;padding:4px">${esc(String(x.s||"").slice(0,60))}<br><span class="mute">${esc((x.credit||{}).licence||"")}</span></span></button>`).join("")}</div></div>`).join("")||`<p class="mute">Nothing waiting. The finder runs during each build.</p>`}`};
+B.finds=()=>{const m=$("#main");m.querySelectorAll("[data-fp]").forEach(b=>b.onclick=()=>{const k=b.dataset.fp,a=S.pick[k]=S.pick[k]||[],i=a.indexOf(b.dataset.src);if(i<0)a.push(b.dataset.src);else a.splice(i,1);render()});
+  m.querySelectorAll("[data-fd]").forEach(b=>b.onclick=async()=>{const k=b.dataset.fd;S.cfg.finds=S.cfg.finds||{};S.cfg.finds[k]=b.dataset.v==="no"?"no":((S.pick[k]||[]).length?S.pick[k].slice():"all");delete S.pick[k];await saveCfg(" ");render()})};
 
 V.builder=()=>`<h2>Builder</h2>${buildSummary()}<p class="lede">The builder runs nonstop on GitHub Actions, about 5½ hours per run, and publishes every 40 minutes. To start, stop or watch a run, use GitHub.</p>
   <div class="row" style="margin-bottom:12px"><a href="https://github.com/${REPO}/actions/workflows/build.yml" target="_blank" rel="noopener">Open runs on GitHub</a></div>
