@@ -674,7 +674,7 @@ function merge(o){for(const a of o.arch){const k=a.k;const sheets=(a.w||[]).filt
 window.pwLive.find=async qts=>{await tagsReady;const want=[];
   for(const id of TG.tags){if(TG.got.has(id))continue;const ws=(id+" "+(TG.words[id]||"")).toLowerCase().split(/\s+/);
     if(qts.some(q=>q.length>2&&ws.some(w=>w===q||w.startsWith(q)||q.startsWith(w)&&w.length>3)))want.push(id)}
-  for(const id of want.slice(0,4)){TG.got.add(id);const d=await pre("data/tags/idx/"+id+".json");if(d&&d.arch)merge(d)}};
+  for(const id of want.slice(0,4)){TG.got.add(id);const d=await pre("data/tags/idx/"+String(id).replace(/[^a-z0-9]+/g,"-")+".json");if(d&&d.arch)merge(d)}};
 // Instagram highlights (embeds only; approved by the owner in the builder's GitHub review issue).
 const IG={pages:1,next:1,busy:false};
 pre("data/ig/posts.json").then(d=>{if(d&&Array.isArray(d.posts)&&d.posts.length){IG.pages=d.pages||1;window.PWIG_TOTAL=d.total||d.posts.length;const have=new Set((window.PWIG||[]).map(p=>p.permalink));window.PWIG=(window.PWIG||[]).concat(d.posts.filter(p=>!have.has(p.permalink)));emit()}});

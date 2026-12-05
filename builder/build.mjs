@@ -11,6 +11,7 @@ import { createRequire } from "node:module";
 import { execFile } from "node:child_process";
 const require = createRequire(import.meta.url);
 const PWEngine = require("./engine.js");
+const { articleTags, baseTags, langOf, indexable } = await import("./articles.mjs");
 
 const SITE = process.env.SITE_URL || "https://pinup-wall.pages.dev";
 const OUT = "site/data";
@@ -26,6 +27,7 @@ const MAX_MS = (+process.env.MAX_MIN || 300) * 60e3;
 const SURVEY_MS = (+process.env.SURVEY_MIN || 150) * 60e3;
 // Image tagging (CLIP) gets this long each run, after the survey collections.
 const TAG_MS = (+(process.env.TAG_MIN ?? 75)) * 60e3;
+const ART_MS = (+(process.env.ART_MIN ?? 35)) * 60e3;  // reading Wikipedia/Wikidata articles for wall tags
 const UA = "pinup-wall-builder/1.0 (https://pinup-wall.pages.dev; architecture pin-up site)";
 const t0 = Date.now();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -111,25 +113,39 @@ const TAGS = new Map(), wallSrc = new Map();
   log(`Carried over tags for ${TAGS.size} images.`); }
 // Images that could not be read (count of failed tries); after 2 they are left alone.
 const FAIL = new Map(Object.entries((await pull("data/tags/fail.json")) || {}));
+// Article tags per wall ("collection|wall" -> {t: [tags], u: article link, at}), kept in 256 bundles.
+const ART = new Map(), ARTB = 256;
+await Promise.all([...Array(ARTB).keys()].map(async i => { const d = await pull(`data/articles/b${i}.json`); if (d) for (const [k, v] of Object.entries(d)) ART.set(k, v); }));
+if (ART.size) log(`Carried over article tags for ${ART.size} walls.`);
 // Once: give TU Berlin and other Europeana-sourced images another try, now through Europeana's thumbnails.
 if (FAIL.get("__v") !== 2) { for (const k of [...FAIL.keys()]) if (/tu-berlin\.de|albertina\.at|landesarchiv-bw\.de/.test(k)) FAIL.delete(k); FAIL.set("__v", 2); }
 const tagsFor = (k, g, cover) => { const cnt = new Map();
   for (const s of (wallSrc.get(k + "|" + g) || (cover ? [cover] : []))) for (const id of String(TAGS.get(s) || "").split("|")[0].split(",").filter(Boolean)) cnt.set(id, (cnt.get(id) || 0) + 1);
   const t = [...cnt].sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 8); return t.length ? t : undefined; };
 let surveyEntries = [], archEntries = [];
+// A wall's search tags: what the images show, what its article says, and what its archive, place and captions say.
+const wallTags = (g, w, cover) => { const out = new Set(tagsFor(g.k, w.g, cover) || []), a = ART.get(g.k + "|" + w.g);
+  if (a && a.t) for (const t of a.t) out.add(t);
+  try { for (const t of baseTags(g.k, g.title, w)) out.add(t); } catch (e) {}
+  const t = [...out].slice(0, 30); return t.length ? t : undefined; };
 async function writeTags() {
+  await fs.mkdir(OUT + "/articles", { recursive: true });
+  const ab = [...Array(ARTB)].map(() => ({})); for (const [k, v] of ART) ab[packOf(k) % ARTB][k] = v;
+  await Promise.all(ab.map((d, i) => fs.writeFile(`${OUT}/articles/b${i}.json`, JSON.stringify(d))));
   await fs.mkdir(OUT + "/tags/idx", { recursive: true });
   const all = [...TAGS], SH = 20000; let shards = 0;
   for (let i = 0; i < all.length; i += SH) await fs.writeFile(`${OUT}/tags/c${shards++}.json`, JSON.stringify(Object.fromEntries(all.slice(i, i + SH))));
   // One index file per tag: the walls carrying it, grouped by collection, so search can reach walls not loaded yet.
   const by = new Map();
-  for (const e of archEntries.concat(surveyEntries)) for (const w of e.w || []) if ((w.n || 0) >= 1 || (w.p || 0) >= 1) for (const id of w.t || []) {
-    if (!by.has(id)) by.set(id, []); by.get(id).push([e, w]); }
   const { WORDS } = await import("./tagger.mjs");
+  // Index files only for the image tagger's vocabulary and the fixed article vocabulary, named safely (town hall -> town-hall).
+  const idxOK = id => Object.prototype.hasOwnProperty.call(WORDS, id) || indexable(id), fileOf = id => String(id).replace(/[^a-z0-9]+/g, "-");
+  for (const e of archEntries.concat(surveyEntries)) for (const w of e.w || []) if ((w.n || 0) >= 1 || (w.p || 0) >= 1) for (const id of w.t || []) { if (!idxOK(id)) continue;
+    if (!by.has(id)) by.set(id, []); by.get(id).push([e, w]); }
   for (const [id, l] of by) {
     l.sort((x, y) => (y[1].n || 0) - (x[1].n || 0)); const grp = new Map();
     for (const [e, w] of l.slice(0, 1500)) { if (!grp.has(e.k)) grp.set(e.k, { k: e.k, n: e.n, y: e.y || "", d: e.d || "", dn: e.dn, w: [] }); grp.get(e.k).w.push(w); }
-    await fs.writeFile(`${OUT}/tags/idx/${id}.json`, JSON.stringify({ arch: [...grp.values()], hero: {} }));
+    await fs.writeFile(`${OUT}/tags/idx/${fileOf(id)}.json`, JSON.stringify({ arch: [...grp.values()], hero: {} }));
   }
   await fs.writeFile(`${OUT}/tags/words.json`, JSON.stringify({ words: WORDS, tags: [...by.keys()] }));
   await fs.writeFile(`${OUT}/tags/fail.json`, JSON.stringify(Object.fromEntries(FAIL)));
@@ -318,7 +334,7 @@ await fs.mkdir(`${OUT}/as`, { recursive: true });
 for (const f of await fs.readdir(OUT + "/a")) if (f.startsWith("s-")) await fs.unlink(`${OUT}/a/${f}`).catch(() => {});
 for (const [b, docs] of bundles) await fs.writeFile(`${OUT}/as/${b}.json`, JSON.stringify(docs));
 const entries = all.map(g => ({ k: g.k, n: g.title, y: "", d: g.blurb, b: g.b || Date.now(), dn: g.walls.reduce((t, w) => t + w.sheets.length, 0),
-  w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; const nd = w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length; return { g: w.g, n: nd, p: w.sheets.length - nd, t: tagsFor(g.k, w.g, c.src), c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
+  w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; const nd = w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length; return { g: w.g, n: nd, p: w.sheets.length - nd, t: wallTags(g, w, c.src), c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
 surveyEntries = entries;
 // Main collections first (the site reads pages in order), small sets after.
 const rank = k => k.startsWith("s-photo-") ? 2 : k.startsWith("s-small-") ? 1 : 0;
@@ -331,7 +347,8 @@ meta.photo = all.filter(g => g.k.startsWith("s-photo-")).reduce((t, g) => t + g.
 meta.pack = PACK;
 await fs.writeFile(`${S_DIR}/meta.json`, JSON.stringify(meta));
 const hist = Object.entries(HIST).map(([k, h]) => `${k} ${h.slice(1).join("/")}`).join("; ");
-return log(`Survey: ${sw} new walls this run; ${meta.walls} survey walls (${meta.walls - meta.small - meta.photo} with 5+ drawings, ${meta.small} small sets, ${meta.photo} photo sets) in ${all.length} collections.` + (Object.keys(PHIST).length ? ` New photo sets: ${Object.entries(PHIST).map(([k, n]) => k + " " + n).join(", ")}.` : "") + (hist ? ` Walls by drawings 1/2/3/4/5+ this run: ${hist}.` : ""));
+const ten = entries.reduce((t, e) => t + e.w.filter(w => (w.t || []).length >= 10).length, 0);
+return log(`Tags: ${ten} of ${meta.walls} walls have 10+ tags. ` + `Survey: ${sw} new walls this run; ${meta.walls} survey walls (${meta.walls - meta.small - meta.photo} with 5+ drawings, ${meta.small} small sets, ${meta.photo} photo sets) in ${all.length} collections.` + (Object.keys(PHIST).length ? ` New photo sets: ${Object.entries(PHIST).map(([k, n]) => k + " " + n).join(", ")}.` : "") + (hist ? ` Walls by drawings 1/2/3/4/5+ this run: ${hist}.` : ""));
 }
 
 // The CLIP tagger, loaded once per run.
@@ -410,6 +427,23 @@ if (TAG_MS > 0) {
     }));
     log(`Tagged ${n} images this run, ${Math.round(n / Math.max(1, (Date.now() - tT) / 6e4))} a minute; ${queue.length} still waiting (${bad} could not be read: ${[...why].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, c]) => k + " " + c).join(", ")}).`);
   } catch (e) { log("Tagging skipped: " + e.message); }
+  await writeSurvey();
+}
+
+// 4b. Article tags: find each wall's Wikipedia article (in its archive's language, then English) and take tags from it
+// and from Wikidata. Main walls first, then small sets, then photo sets. A wall with no article is tried again after 30 days.
+if (ART_MS > 0 && on("articles")) {
+  const tA = Date.now(), rank = k => k.startsWith("s-photo-") ? 2 : k.startsWith("s-small-") ? 1 : 0, todo = [];
+  for (const g of [...groups.values()].sort((a, b) => rank(a.k) - rank(b.k))) for (const w of g.walls) { const key = g.k + "|" + w.g, a = ART.get(key);
+    if (!a || (!a.u && Date.now() - (a.at || 0) > 30 * 864e5)) todo.push([g, w, key]); }
+  log(`Articles: ${todo.length} walls to look up.`);
+  let found = 0, none = 0;
+  await Promise.all([0, 1, 2, 3].map(async () => { while (todo.length && Date.now() - tA < ART_MS) { const [g, w, key] = todo.shift();
+    try { const r = await articleTags(get, { name: String(w.g).split(/,\s*/)[0].slice(0, 80), place: w.place || String(w.g).split(/,\s*/).slice(1).join(", "), lang: langOf(g.k) });
+      if (r) { ART.set(key, { t: r.tags, u: r.url, q: r.qid, at: Date.now() }); found++; } else { ART.set(key, { t: [], at: Date.now() }); none++; }
+      if ((found + none) % 500 === 0) { log(`Articles: ${found} found, ${none} without an article so far…`); maybeDeploy(); }
+    } catch (e) {} } }));
+  log(`Articles: ${found} walls tagged from an article, ${none} with none; ${todo.length} left for later runs.`);
   await writeSurvey();
 }
 
