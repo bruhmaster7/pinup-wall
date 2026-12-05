@@ -18,10 +18,10 @@ function endCard(t){const a=ease(t/.5);c.fillStyle=BG;c.fillRect(0,0,W,H);c.save
 function para(s,x,y,maxW,font,col,lh,a){c.save();c.font=font;c.fillStyle=col;c.globalAlpha=a==null?1:a;let line="",yy=y;for(const w of s.split(" ")){const t2=line?line+" "+w:w;if(c.measureText(t2).width>maxW&&line){c.fillText(line,x,yy);line=w;yy+=lh}else line=t2}c.fillText(line,x,yy);c.restore();return yy}
 
 
-function hook(lines,kicker,t){c.fillStyle=BG;c.fillRect(0,0,W,H);const n=lines.length,size=n>2?124:118,top=H/2-((n-1)*size*1.1)/2+40;
+function hook(lines,kicker,t){c.fillStyle=BG;c.fillRect(0,0,W,H);{let r=11;const R=()=>(r=(r*9301+49297)%233280)/233280;for(let i=0;i<46;i++){const x=R()*W,d=R()*1.6,y=-80+(H+160)*ease((t-d)/1.4)*(.3+R()*.7);if(t>d)pin(x,y,10+R()*14,.18+R()*.25)}}const n=lines.length,size=n>2?124:118,top=H/2-((n-1)*size*1.1)/2+40;
   if(kicker)txt(kicker,W/2,top-size-60,F(400,34,"SM"),MUTE,"center",ease(t/.5));pin(W/2,top-size-150,30*back((t-.8)/.5));
   lines.forEach((l,i)=>{const red=l.startsWith("*");txt(red?l.slice(1):l,W/2,top+i*size*1.1-40*(1-ease((t-.1-i*.22)/.6)),F(900,size,"Doto"),red?RED:INK,"center",ease((t-.1-i*.22)/.6))})}
-window.CARD={hookA:t=>hook(["Every","architecture","*precedent."],"[ free · open archives · credited ]",t),hookB:t=>hook(["Stuck on","a","*precedent?"],"",t),
+window.CARD={hookA:t=>hook(["Every","architecture","*precedent."],"[ free · open archives · credited ]",t),hookB:t=>hook(["Stuck on","a","*precedent?"],"",t),hookC:t=>hook(["Any wall,","now a","*reel."],"[ made in the browser ]",t),hookD:t=>hook(["Small","finds,","*big ideas."],"[ 1–4 drawing sets · photo walls ]",t),
   stat:t=>{c.fillStyle="#1A1A1A";c.fillRect(0,0,W,H);txt("36,000+",W/2,H/2-60,F(900,170,"Doto"),"#F4F4F2","center",ease(t/.5));txt("precedent walls",W/2,H/2+30,F(500,50,"SG"),"#BDBDB8","center",ease((t-.2)/.5));
     txt("130,000+",W/2,H/2+230,F(900,120,"Doto"),"#F4F4F2","center",ease((t-.5)/.5));txt("drawings and photos, every one credited",W/2,H/2+310,F(500,40,"SG"),"#BDBDB8","center",ease((t-.7)/.5))},
   end:t=>endCard(t)};
