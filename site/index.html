@@ -206,6 +206,7 @@ body.dragging::after{content:"Drop sheets to pin a project";position:fixed;inset
 .sh-row img{width:72px;height:54px;object-fit:cover;background:var(--wall);border-radius:8px}
 .sh-row .i{background:var(--card)}
 #pwmap .leaflet-tile-pane{filter:grayscale(1) contrast(.9) brightness(.95)}[data-pw="dark"] #pwmap .leaflet-tile-pane,html:not([data-pw="light"]) #pwmap .leaflet-tile-pane{filter:grayscale(1) invert(1) contrast(.85) brightness(.85)}@media(prefers-color-scheme:light){html:not([data-pw]) #pwmap .leaflet-tile-pane{filter:grayscale(1) contrast(.9) brightness(.95)}}
+.dtbar{margin:0 auto 18px;max-width:1200px}
 .mapbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:center;margin:0 0 12px}.mksw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
 .leaflet-popup-content{font-family:'Space Grotesk',sans-serif}
 .btn.xm{background:none;border-color:transparent;color:var(--mute);font-family:'Space Mono',monospace;font-size:12px}
@@ -972,6 +973,7 @@ function draw(){
   app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
   app.querySelectorAll("[data-xsrc]").forEach(b=>b.onclick=()=>{S.q="";$("#q").value="";S.lim=60;go({v:b.dataset.xsrc})});
+  app.querySelectorAll("[data-dt]").forEach(b=>b.onclick=()=>{S.dt=b.dataset.dt||"";S.lim=60;render()});
   bindMore();if(v.v==='map')bindMap();else if(mapObj){mapObj.remove();mapObj=null}
   resolveNames();
 }
@@ -1136,14 +1138,14 @@ function vSearch(){
     const f=[[toks((p.sheets||[]).map(x=>x.credit?x.t:"").join(" ")),isPA(p.owner)?4:0],[toks(p.title),5],[toks(discOf(p)),3],[toks(p.kind),2],[toks(p.blurb),2],[toks(p.school),1.5],[toks(p.owner==="archive"?"":nameOf(p.owner)),2.5],[toks((p.sheets||[]).map(x=>x.t+" "+x.s).join(" ")),1.8],[toks((p.sheets||[]).map(x=>x.k||"").join(" ")),3],[toks(cs),1],[toks(p.year),1]];
     const r=scoreDoc(f,qts);if(r.score>=.9){const st=stats(p.owner,p.id);res.push({p,score:r.score+st.likes*.05+st.avg*.04,hits:r.hits})}}
   res.sort((a,b)=>b.score-a.score);
-  const shown=byDisc(res.map(r=>r.p));const hitsOf=new Map(res.map(r=>[r.p,r.hits]));
+  const shown=byDisc(res.map(r=>r.p)).filter(dtOk);const hitsOf=new Map(res.map(r=>[r.p,r.hits]));
   const ppl=[...S.profiles.keys()].map(uid=>{const p=S.profiles.get(uid)||{};return{uid,...scoreDoc([[toks(nameOf(uid)),5],[toks(p.school),2],[toks(p.bio),1.5]],qts)}}).filter(x=>x.score>=1).sort((a,b)=>b.score-a.score).slice(0,8);
   const why=r=>{const h=hitsOf.get(r)||[];return h.length?`Matched <mark>${h.slice(0,3).map(esc).join("</mark>, <mark>")}</mark>`:""};
   return `<div class="head"><div class="mono mute">[ Search ]</div><h1 class="doto">“${esc(q.slice(0,40))}”</h1><p class="lede">${shown.length} project${shown.length===1?"":"s"} and collection${shown.length===1?"":"s"}${ppl.length?`, ${ppl.length} ${ppl.length===1?"person":"people"}`:""}.</p></div>${chips}
    ${discTabs(res.map(r=>r.p))}
    ${(()=>{const ar=[...S.precArch.values()].map(x=>({x,...scoreDoc([[toks(x.title),5],[toks(x.blurb),1]],qts)})).filter(o=>o.score>=2).sort((p,q)=>q.score-p.score).slice(0,10);return ar.length?`<section class="sec"><h2>Architects</h2><div class="grid">${ar.map(o=>archCard(o.x)).join("")}</div></section>`:""})()}
    ${ppl.length?`<section class="sec"><h2>People</h2><div class="people">${ppl.map(x=>`<button class="person" data-prof="${esc(x.uid)}">${avatar(x.uid,64)}<b>${esc(nameOf(x.uid))}</b><span class="mute" style="font-size:13px">${esc((S.profiles.get(x.uid)||{}).school||"")}</span></button>`).join("")}</div></section>`:""}
-   ${shown.length?`<section class="sec"><h2>Projects and collections</h2><div class="grid">${shown.map(p=>projCard(p,why(p))).join("")}</div></section>`
+   ${dtBar()}${shown.length?`<section class="sec"><h2>Projects and collections</h2><div class="grid">${shown.map(p=>projCard(p,why(p))).join("")}</div></section>`
    :`<div class="empty">Nothing matches “${esc(q)}” yet. Try a broader word, or one of the ideas above.</div>`}`}
 const tileHtml=t=>`<button class="tile" data-tile="${esc(t.p.owner)}" data-pid="${esc(t.p.id)}" data-i="${t.i}"><img ${SRC(t.sh.src,330)} alt="" loading="lazy" style="aspect-ratio:${(num(t.sh.w,1)/num(t.sh.h,1)).toFixed(3)}"><span>${esc(t.sh.t||"Sheet")} · ${esc(t.p.title)}</span></button>`;
 
@@ -1259,14 +1261,22 @@ async function openFromMap(k,page,name){toast("Opening…");try{if(window.pwLive
   for(let i=0;i<40;i++){const a=archOf(uid);if(a&&a.projects&&a.projects.size){const id=a.projects.has(sl(name))?sl(name):[...a.projects.keys()].find(x=>x.startsWith(sl(name).slice(0,20)))||[...a.projects.keys()][0];go({v:"project",uid,id});return}await new Promise(r=>setTimeout(r,150))}
   toast("That wall isn't loaded yet. Try again in a moment.")}
 
-function vSmall(){const ps=smallProjects(),lim=S.lim||60;if(ps.length<lim&&window.pwLive&&pwLive.small&&!vSmall.busy){vSmall.busy=1;pwLive.small().then(()=>{vSmall.busy=0;if(S.view.v==="small"&&smallProjects().length>ps.length)render()}).catch(()=>vSmall.busy=0)}
+// Drawing-type filter: one tap narrows any precedent list or search to walls holding that kind of drawing (from their tags and captions).
+const DTYPES=[["plan","Plans",/\b(plan|siteplan|floor ?plans?|site ?plan|grundri(ss|ß)|plattegrond|planritning|pianta|planta)\b/],["section","Sections",/\b(section|sections|querschnitt|längsschnitt|schnitt|sektion|doorsnede|coupe|sezione)\b/],
+  ["elevation","Elevations",/\b(elevation|elevations|ansicht|aufriss|fassade|facade|fasad|gevel|prospetto|alzado)\b/],["perspective","Perspectives",/\b(perspective|perspektiv\w*|axonometric|axonometr\w*|isometr\w*|bird'?s[- ]eye)\b/],
+  ["detail","Details",/\b(detail|details|detalj)\b/],["sketch","Sketches",/\b(sketch|sketches|skizze|skiss)\b/],["model","Models",/\b(model|models|modell)\b/],["photo","Photos",/\b(photo|photograph|exterior|interior|foto)\b/]];
+const dtText=p=>(p.sheets||[]).map(x=>(x.k||"")+" "+(x.s||"")).join(" ").toLowerCase();
+const dtOk=p=>{if(!S.dt)return true;const d=DTYPES.find(x=>x[0]===S.dt);return !d||d[2].test(dtText(p))};
+const dtBar=()=>`<div class="seg dtbar" role="group" aria-label="Drawing type"><button data-dt="" aria-pressed="${!S.dt}">All types</button>${DTYPES.map(([k,l])=>`<button data-dt="${k}" aria-pressed="${S.dt===k}">${l}</button>`).join("")}</div>`;
+
+function vSmall(){const ps=smallProjects().filter(dtOk),lim=S.lim||60;if(ps.length<lim&&window.pwLive&&pwLive.small&&!vSmall.busy){vSmall.busy=1;pwLive.small().then(()=>{vSmall.busy=0;if(S.view.v==="small"&&smallProjects().length>ps.length)render()}).catch(()=>vSmall.busy=0)}
   return `<div class="head"><div class="mono mute">[ Precedents · Small sets ]</div><h1 class="doto">Small sets</h1><p class="lede">Buildings with only 1 to 4 drawings in the open archives: single plans, a lone section, an elevation or two. Kept apart from the main walls, and still found by search.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="precedents">Back to precedents</button></div></div>
-  ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading small sets…</div>`}`}
+  ${dtBar()}${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading small sets…</div>`}`}
 function precProjects(){const out=[];for(const a of S.precArch.values())if(!a.small&&!a.photo)for(const p of a.projects.values())out.push({...p,owner:a.id,_r:(a.dn||0)});
   return out.filter(p=>coverOf(p)).sort((x,y)=>(isDrawCover(y)-isDrawCover(x))||(Math.min(y._r,60)-Math.min(x._r,60))||(nDraw(y)-nDraw(x))||String(x.title).localeCompare(String(y.title)))}
-function vPrecedents(){const ps=precProjects(),lim=S.lim||60;
+function vPrecedents(){const ps=precProjects().filter(dtOk),lim=S.lim||60;
   return `<div class="head"><div class="mono mute">[ Precedents ]</div><h1 class="doto">Precedents</h1><p class="lede">${ps.length.toLocaleString()} buildings, each pinned as a wall of plans, sections and elevations from open archives, with every image credited. More arrive as ${S.precArch.size.toLocaleString()} architects are worked through. Want more? Use <button class="link" type="button" data-act="finder">the finder</button>.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="small">Small sets (1–4 drawings)</button><button class="btn" data-xsrc="photosets">Photo sets</button></div></div>
-  ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading precedents…</div>`}`}
+  ${dtBar()}${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading precedents…</div>`}`}
 function vPrecArch(uid){const a=archOf(uid);if(a&&window.pwLive)setTimeout(()=>pwLive.open(a.key),0);if(!a)return `<div class="empty">Loading precedents…</div>`;const nD=p=>p.sheets.filter(x=>/^(Drawing|Model)/.test(String(x.s||""))).length;const ps=[...a.projects.values()].sort((x,y)=>nD(y)-nD(x)||(y.created||0)-(x.created||0));
   return `<div class="head"><div><div class="mono mute">[ Precedents · ${esc(a.year||"")} ]</div><h1 class="doto">${esc(a.title)}</h1><p class="lede">${esc(a.blurb||"")}</p>
     <p class="mono mute" style="font-size:12px;margin:10px 0 0">[ ${ps.length} building${ps.length===1?"":"s"} · drawings and photos from Wikimedia Commons ]</p>${window.pwLive&&pwLive.busy(a.key)?`<p class="mono mute" style="font-size:12px;margin:6px 0 0">[ finding more buildings and drawings… ]</p>`:""}
