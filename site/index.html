@@ -232,6 +232,7 @@ mark{background:none;color:var(--ink);box-shadow:inset 0 -.45em 0 color-mix(in s
 .xbar{margin:18px auto 0;max-width:1200px;padding:0 16px}.iggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;align-items:start}
 .poster.igp{aspect-ratio:1;background:#fff}
 .poster.igp iframe{position:absolute;left:0;top:-54px;width:100%;height:calc(100% + 420px);border:0;pointer-events:none;background:#fff}
+.poster.igp .igwait{position:absolute;inset:0;display:grid;place-items:center;color:#999;font-size:12px;background:linear-gradient(135deg,#f6f5f1,#ebe9e2)}.poster.igp.on .igwait{display:none}
 .poster.igp .ig{position:absolute;bottom:10px;left:10px;background:#141414cc;color:#fff;border-radius:999px;padding:3px 9px;font:700 10px 'Space Mono',monospace;z-index:2}
 .igwall{background:var(--wall);border-radius:18px;padding:clamp(28px,5vw,64px) 16px;display:grid;place-items:center;margin:8px 0 0}
 .igsheet{position:relative;background:#fbfaf6;padding:16px 16px 10px;border-radius:2px;box-shadow:0 1px 0 rgba(0,0,0,.06),0 22px 44px -20px rgba(0,0,0,.55);transform:rotate(-.5deg);width:min(500px,100%)}
@@ -645,12 +646,17 @@ pre("data/ig/posts.json").then(d=>{if(d&&Array.isArray(d.posts)&&d.posts.length)
 async function igMore(){if(IG.busy||IG.next>=IG.pages)return;IG.busy=true;try{const d=await pre("data/ig/p"+(IG.next++)+".json");if(d&&d.posts){const have=new Set((window.PWIG||[]).map(p=>p.permalink));window.PWIG=(window.PWIG||[]).concat(d.posts.filter(p=>!have.has(p.permalink)));emit()}}finally{IG.busy=false}}
 // Survey collections (HABS/HAER, Commons drawing archives), listed in pages; more load as people browse.
 const SV={meta:null,next:0,busy:false};
-async function moreSurvey(){if(SV.busy)return;if(!SV.meta)SV.meta=await pre("data/survey/meta.json");if(!SV.meta||SV.next>=SV.meta.pages)return;
-  SV.busy=true;try{const p=await pre("data/survey/"+(SV.next++)+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}finally{SV.busy=false}}
-window.pwLive.more=v=>v==="instagram"?igMore():moreSurvey();
+SV.got=new Set();
+async function moreSurvey(){if(SV.busy)return;if(!SV.meta)SV.meta=await pre("data/survey/meta.json");while(SV.got.has(SV.next))SV.next++;if(!SV.meta||SV.next>=SV.meta.pages)return;
+  SV.busy=true;try{const i=SV.next++;SV.got.add(i);const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}finally{SV.busy=false}}
+// Small sets fill the last pages: the Small sets page reads them from the end backwards.
+async function moreSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");const n=SV.meta&&SV.meta.pages;if(!n)return;if(SV.sn==null)SV.sn=n-1;
+  while(SV.sn>=SV.next&&SV.got.has(SV.sn))SV.sn--;if(SV.sn<SV.next)return;const i=SV.sn--;SV.got.add(i);
+  const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}
+window.pwLive.more=v=>v==="instagram"?igMore():v==="small"?moreSmall():moreSurvey();window.pwLive.small=()=>moreSmall();
 // Small sets sit in the last pages of the survey. Load one of them early (a different one each day) so the home strips can mix them in.
 async function sampleSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");const n=SV.meta&&SV.meta.pages;if(!n||!(SV.meta.small>0))return;
-  const span=Math.max(1,Math.floor(n/3)),i=n-1-(Math.floor(Date.now()/864e5)%span);if(i<SV.next)return;
+  const span=Math.max(1,Math.floor(n/3)),i=n-1-(Math.floor(Date.now()/864e5)%span);if(i<SV.next||SV.got.has(i))return;SV.got.add(i);
   const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}
 async function loadIndex(){const p=await pre("data/index.json");if(p&&p.arch&&p.arch.some(a=>a.b)){PW.pre=true;apply(p);return}
   const c=lget(IDX);if(c){apply(c);return}
@@ -982,9 +988,15 @@ const igCode=u=>(String(u).match(/instagram\.com\/(?:[^/]+\/)?(?:p|reel|tv)\/([A
 const igName=p=>p.by?(/\s/.test(p.by)?p.by:"@"+String(p.by).replace(/^@/,"")):"Instagram post";
 // A post as a card, like every other wall on the site: the post's picture (through Instagram's own embed), who made it, the hashtag.
 const igCard=p=>{const c=igCode(p.permalink);if(!c)return"";return `<div class="card"><button class="open" data-igopen="${esc(p.permalink)}" aria-label="${esc(igName(p))}, Instagram post">
-  <span class="poster igp"><iframe src="https://www.instagram.com/p/${esc(c)}/embed/" loading="lazy" tabindex="-1" aria-hidden="true" scrolling="no" title=""></iframe><i class="dot"></i><span class="ig">Instagram</span></span>
+  <span class="poster igp"><iframe data-src="https://www.instagram.com/p/${esc(c)}/embed/" tabindex="-1" aria-hidden="true" scrolling="no" title=""></iframe><span class="igwait mono">@${esc(String(p.by||"").replace(/^@/,"").slice(0,24))}</span><i class="dot"></i><span class="ig">Instagram</span></span>
   <span class="ttl">${esc(igName(p))}</span><span class="by"><span>${[p.tagged?`with ${esc(p.tagged)}`:"",p.tag?`#${esc(p.tag)}`:""].filter(Boolean).join(" · ")||"From Instagram"}</span></span></button></div>`};
-function igBind(){
+// Instagram embeds are heavy (each is a page of its own): start one only when its card is near the screen, at most 3 loading at once.
+let igIO=null;const igQ=[];let igBusy=0;
+const igPump=()=>{while(igBusy<3&&igQ.length){const f=igQ.shift();if(!f.isConnected||f.src)continue;igBusy++;let done=false;const fin=()=>{if(done)return;done=true;igBusy--;f.closest(".poster")?.classList.add("on");igPump()};f.onload=fin;setTimeout(fin,6000);f.src=f.dataset.src}};
+function igLazy(){if(igIO)igIO.disconnect();igQ.length=0;igBusy=0;const fs=[...app.querySelectorAll("iframe[data-src]")];
+  if(!("IntersectionObserver" in window)){fs.slice(0,12).forEach(f=>igQ.push(f));igPump();return}
+  igIO=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){igIO.unobserve(e.target);igQ.push(e.target)}igPump()},{rootMargin:"300px 0px"});fs.forEach(f=>igIO.observe(f))}
+function igBind(){igLazy();
   if(!window.instgrm&&!document.getElementById("ig-embed")&&document.querySelector(".instagram-media")){const sc=document.createElement("script");sc.id="ig-embed";sc.async=true;sc.src="https://www.instagram.com/embed.js";document.body.appendChild(sc)}
   setTimeout(()=>{try{window.instgrm&&instgrm.Embeds.process()}catch(e){}},60);
   app.querySelectorAll("[data-igopen]").forEach(b=>b.onclick=()=>go({v:"igpost",pl:b.dataset.igopen}));
@@ -992,7 +1004,7 @@ function igBind(){
     let mine=[];try{mine=JSON.parse(localStorage.getItem("pw-reports")||"[]")}catch(e){}mine=mine.concat([{kind:"ig",permalink:b.dataset.igreq,reason:String(why||"Removal request").slice(0,300),at:Date.now()}]).slice(-50);
     try{localStorage.setItem("pw-reports",JSON.stringify(mine));const h=JSON.parse(localStorage.getItem("pw-ighide")||"[]");h.push(b.dataset.igreq);localStorage.setItem("pw-ighide",JSON.stringify(h.slice(-500)))}catch(e){}
     write("reports/"+S.uid,{items:mine}).then(()=>{toast("Request sent. It's hidden for you now, and the site owner will remove it.");go({v:"instagram"})}).catch(()=>toast("Couldn't send the request."))})}
-function vIG(){const hid=igHidden(),ps=(window.PWIG||[]).filter(p=>!hid.has(p.permalink)),lim=S.lim||60,total=Math.max(ps.length,(window.PWIG_TOTAL||0)-hid.size);
+function vIG(){const hid=igHidden(),ps=(window.PWIG||[]).filter(p=>!hid.has(p.permalink)),lim=Math.min(S.lim||24,S.lim?S.lim:24),total=Math.max(ps.length,(window.PWIG_TOTAL||0)-hid.size);
   setTimeout(igBind,0);
   return `<div class="head"><div class="mono mute">[ From Instagram ]</div><h1 class="doto">From Instagram</h1><p class="lede">Student projects shared publicly on Instagram under architecture hashtags. Each post is shown through Instagram's own embed: it stays on its owner's account, credited and linked, and disappears here if they delete it. Posts from repost and business accounts are left out. Want yours taken down? Open it and use “Ask to remove”, or message pinup.wall on Instagram.</p></div>
   ${ps.length?`<div class="grid">${ps.slice(0,lim).map(igCard).join("")}</div>${total>lim?`<div style="text-align:center;margin:24px 0"><button class="btn" data-xmore>Show more</button><p class="mono mute" style="font-size:12px">${Math.min(lim,ps.length).toLocaleString()} of ${total.toLocaleString()}</p></div>`:""}`:`<p class="mute">Nothing here yet.</p>`}`}
@@ -1153,7 +1165,7 @@ const isDrawCover=p=>/^(Drawing|Model)/.test(String(((p.sheets||[])[num(p.cover,
 // Small sets (1 to 4 drawings) stay out of the main lists; they have their own page and still turn up in search.
 const isSmall=u=>!!((archOf(u)||{}).small);
 function smallProjects(){const out=[];for(const a of S.precArch.values())if(a.small)for(const p of a.projects.values())out.push({...p,owner:a.id});return out.filter(p=>coverOf(p)).sort((x,y)=>(nDraw(y)-nDraw(x))||String(x.title).localeCompare(String(y.title)))}
-function vSmall(){const ps=smallProjects(),lim=S.lim||60;
+function vSmall(){const ps=smallProjects(),lim=S.lim||60;if(ps.length<lim&&window.pwLive&&pwLive.small&&!vSmall.busy){vSmall.busy=1;pwLive.small().then(()=>{vSmall.busy=0;if(S.view.v==="small"&&smallProjects().length>ps.length)render()}).catch(()=>vSmall.busy=0)}
   return `<div class="head"><div class="mono mute">[ Precedents · Small sets ]</div><h1 class="doto">Small sets</h1><p class="lede">Buildings with only 1 to 4 drawings in the open archives: single plans, a lone section, an elevation or two. Kept apart from the main walls, and still found by search.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="precedents">Back to precedents</button></div></div>
   ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading small sets…</div>`}`}
 function precProjects(){const out=[];for(const a of S.precArch.values())if(!a.small)for(const p of a.projects.values())out.push({...p,owner:a.id,_r:(a.dn||0)});
