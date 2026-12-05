@@ -1260,15 +1260,18 @@ function vMap(){return `<div class="head" style="margin-bottom:12px"><div class=
   <p class="mono mute" id="mapInfo" style="font-size:12px;text-align:center;margin-top:8px"></p>`}
 async function bindMap(){const el=$("#pwmap");if(!el)return;let L;try{[L,mapData]=await Promise.all([loadMapLib(),mapData||fetch("data/map.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null)])}catch(e){el.innerHTML=`<p class="mono mute" style="padding:24px">The map couldn't load. Check your connection.</p>`;return}
   if(!$("#pwmap"))return;el.innerHTML="";if(mapObj){mapObj.remove();mapObj=null}
-  const m=mapObj=L.map(el,{worldCopyJump:true,zoomControl:true}).setView([30,10],2);
+  // One world, no repeats: the map stops at the date line and the poles, and never zooms out past the whole world.
+  const WB=L.latLngBounds([[-85,-180],[85,180]]),fitZ=()=>Math.max(1,Math.ceil(Math.log2(Math.max(el.clientWidth,320)/256)));
+  const m=mapObj=L.map(el,{zoomControl:true,maxBounds:WB,maxBoundsViscosity:1,minZoom:fitZ(),worldCopyJump:false,preferCanvas:true}).setView([30,10],fitZ());
   // OpenStreetMap's own tiles (free, with credit); muted and darkened by CSS to sit with the site.
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(m);
-  const cl=L.markerClusterGroup({showCoverageOnHover:false,maxClusterRadius:48,chunkedLoading:true});m.addLayer(cl);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,noWrap:true,bounds:WB,attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(m);
+  // Every wall is its own pin (no clusters), drawn on one canvas so tens of thousands stay fast.
+  const cl=L.layerGroup().addTo(m),rend=L.canvas({padding:.3});addEventListener("resize",()=>{if(mapObj===m)m.setMinZoom(fitZ())});
   const draw=()=>{cl.clearLayers();if(!mapData||!mapData.w){$("#mapInfo").textContent="Pins appear as buildings are matched to Wikidata. It runs with every build, so check back soon.";return}
     const ms=[];for(const p of mapData.w){if(!mapOn[p[3]]||(mapFrom>1000&&(!p[2]||p[2]<mapFrom)))continue;
-      const mk=L.circleMarker([p[0],p[1]],{radius:6,weight:1.5,color:"#fff",fillColor:MAPK[p[3]][1],fillOpacity:.95});
-      mk.bindPopup(()=>{const d=document.createElement("div");d.innerHTML=`<b>${esc(p[6])}</b><br><span style="font-size:12px">${p[2]?esc(p[2])+" · ":""}${esc(MAPK[p[3]][0].replace(/s$/,""))}</span><br><button class="btn mono" style="margin-top:8px">Open the wall</button>`;d.querySelector("button").onclick=()=>openFromMap(mapData.k[p[4]],p[5],p[6]);return d});ms.push(mk)}
-    cl.addLayers(ms);$("#mapInfo").textContent=`${ms.length.toLocaleString()} of ${mapData.w.length.toLocaleString()} located precedents shown.`};
+      const mk=L.circleMarker([p[0],p[1]],{renderer:rend,radius:p[7]?4.5:5.5,weight:p[7]?1:1.5,color:"#fff",fillColor:MAPK[p[3]][1],fillOpacity:p[7]?.75:.95});
+      mk.bindPopup(()=>{const d=document.createElement("div");d.innerHTML=`<b>${esc(p[6])}</b><br><span style="font-size:12px">${p[2]?esc(p[2])+" · ":""}${esc(MAPK[p[3]][0].replace(/s$/,""))}${p[7]?" · location: town":""}</span><br><button class="btn mono" style="margin-top:8px">Open the wall</button>`;d.querySelector("button").onclick=()=>openFromMap(mapData.k[p[4]],p[5],p[6]);return d});ms.push(mk)}
+    for(const mk of ms)cl.addLayer(mk);$("#mapInfo").textContent=`${ms.length.toLocaleString()} of ${mapData.w.length.toLocaleString()} located precedents shown.`};
   draw();
   app.querySelectorAll("[data-mk]").forEach(b=>b.onclick=()=>{const i=+b.dataset.mk;mapOn[i]=mapOn[i]?0:1;b.setAttribute("aria-pressed",!!mapOn[i]);draw()});
   const yr=$("#mapYr");yr.oninput=()=>{mapFrom=+yr.value;$("#mapYrO").textContent=mapFrom<=1000?"any year":mapFrom};yr.onchange=draw;

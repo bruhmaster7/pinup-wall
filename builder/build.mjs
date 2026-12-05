@@ -122,6 +122,9 @@ await Promise.all([...Array(ARTB).keys()].map(async i => { const d = await pull(
 if (ART.size) log(`Carried over article tags for ${ART.size} walls.`);
 // Drawings the finder turned up ("collection|wall" -> {at, name, sheets}), waiting for approval in admin.
 const FINDS = new Map(Object.entries((await pull("data/finds.json")) || {}));
+// Town-level locations for walls without their own coordinates ("place" -> [lat, lon] or 0 when not found).
+const GEO = new Map(Object.entries((await pull("data/geo.json")) || {}));
+const placeOf = w => { const p = String(w.place || "").trim() || String(w.g).split(/,\s*/).slice(1).join(", "); return p.replace(/\s+/g, " ").slice(0, 120); };
 // Once: give TU Berlin and other Europeana-sourced images another try, now through Europeana's thumbnails.
 if (FAIL.get("__v") !== 2) { for (const k of [...FAIL.keys()]) if (/tu-berlin\.de|albertina\.at|landesarchiv-bw\.de/.test(k)) FAIL.delete(k); FAIL.set("__v", 2); }
 const tagsFor = (k, g, cover) => { const cnt = new Map();
@@ -140,6 +143,7 @@ async function writeTags() {
   const ab = [...Array(ARTB)].map(() => ({})); for (const [k, v] of ART) ab[packOf(k) % ARTB][k] = v;
   await Promise.all(ab.map((d, i) => fs.writeFile(`${OUT}/articles/b${i}.json`, JSON.stringify(d))));
   await fs.writeFile(`${OUT}/finds.json`, JSON.stringify(Object.fromEntries(FINDS)));
+  await fs.writeFile(`${OUT}/geo.json`, JSON.stringify(Object.fromEntries(GEO)));
   await fs.mkdir(OUT + "/tags/idx", { recursive: true });
   const all = [...TAGS], SH = 20000; let shards = 0;
   for (let i = 0; i < all.length; i += SH) await fs.writeFile(`${OUT}/tags/c${shards++}.json`, JSON.stringify(Object.fromEntries(all.slice(i, i + SH))));
@@ -442,9 +446,14 @@ for (let i = 0; i < entries.length; i += PAGE) await fs.writeFile(`${S_DIR}/${pa
 // The map: every wall whose building has coordinates, with its year, kind, collection and data page (so a pin can open it).
 { const ks = [], ki = new Map(), pts = [], byKey = new Map(all.map(g => [g.k, g]));
   entries.forEach((e, i) => { const g = byKey.get(e.k); if (!g) return; const page = Math.floor(i / PAGE), kind = e.k.startsWith("s-photo-") ? 2 : e.k.startsWith("s-small-") ? 1 : 0;
-    g.walls.forEach((w, j) => { const a = ART.get(g.k + "|" + w.g); if (!a || !a.c) return; if (!ki.has(e.k)) { ki.set(e.k, ks.length); ks.push(e.k); }
-      pts.push([a.c[0], a.c[1], a.y || 0, kind, ki.get(e.k), page, e.w[j] ? e.w[j].g : w.g]); }); });
-  await fs.writeFile(`${OUT}/map.json`, JSON.stringify({ at: Date.now(), k: ks, w: pts })); if (pts.length) log(`Map: ${pts.length} walls with coordinates.`); }
+    g.walls.forEach((w, j) => { const a = ART.get(g.k + "|" + w.g); let c = a && a.c, approx = 0;
+      // No coordinates of its own: its town's, nudged a little (by its name) so walls in one town don't sit on one spot.
+      if (!c) { const t = GEO.get(placeOf(w)); if (!t) return; let h = 2166136261; const s2 = g.k + w.g; for (let q = 0; q < s2.length; q++) { h ^= s2.charCodeAt(q); h = Math.imul(h, 16777619); }
+        const ang = ((h >>> 0) % 3600) / 3600 * 2 * Math.PI, rad = 0.004 + (((h >>> 12) % 1000) / 1000) * 0.018; c = [+(t[0] + rad * Math.sin(ang)).toFixed(4), +(t[1] + rad * Math.cos(ang) / Math.max(.2, Math.cos(t[0] * Math.PI / 180))).toFixed(4)]; approx = 1; }
+      if (!ki.has(e.k)) { ki.set(e.k, ks.length); ks.push(e.k); }
+      const yr = (a && a.y) || +((String(w.sheets.map(x => x.s).join(" ")).match(/\b(1[2-9]\d\d)\b/) || [])[1] || 0);
+      pts.push(approx ? [c[0], c[1], yr, kind, ki.get(e.k), page, e.w[j] ? e.w[j].g : w.g, 1] : [c[0], c[1], yr, kind, ki.get(e.k), page, e.w[j] ? e.w[j].g : w.g]); }); });
+  await fs.writeFile(`${OUT}/map.json`, JSON.stringify({ at: Date.now(), k: ks, w: pts })); if (pts.length) log(`Map: ${pts.length} walls with a pin (${pts.filter(x => x[7]).length} placed by town).`); }
 // Sitemaps for search engines: one URL per wall (/w/<collection>/<wall>), 40,000 per file, plus robots.txt.
 { const sl = x => String(x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "x";
   const xe = x => x.replace(/&/g, "&amp;").replace(/</g, "&lt;"), urls = [];
@@ -570,6 +579,28 @@ if (ART_MS > 0 && on("articles")) {
     } catch (e) {} } }));
   log(`Articles: ${found} walls tagged from an article or Wikidata (${viaWd} through Wikidata search), ${none} with none; ${todo.length} left for later runs.`);
   await writeSurvey();
+}
+
+// 4b2. Places: for walls with no coordinates of their own, find their town on Wikidata so they still get a pin.
+// The first part of the place is searched; the rest (county, state, country) has to agree with the result.
+const GEO_MS = (+(process.env.GEO_MIN ?? 12)) * 60e3;
+if (GEO_MS > 0 && on("articles")) {
+  const tG = Date.now(), want = new Map();
+  for (const g of groups.values()) for (const w of g.walls) { const a = ART.get(g.k + "|" + w.g); if (a && a.c) continue; const p = placeOf(w); if (p && !GEO.has(p)) want.set(p, (want.get(p) || 0) + 1); }
+  const todo = [...want].sort((a, b) => b[1] - a[1]).map(x => x[0]); let hit = 0, miss = 0;
+  const nm = x => String(x).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const SETTLE = /\b(city|town|village|municipality|commune|county|borough|capital|hamlet|township|unincorporated|census-designated|locality|district|parish|suburb|neighbourhood|neighborhood|quarter|kommun|gemeinde|stadt|place in|human settlement|seat of)\b/;
+  await Promise.all([0, 1, 2, 3].map(async () => { while (todo.length && Date.now() - tG < GEO_MS) { const p = todo.shift();
+    try { const parts = p.split(/,\s*/).map(x => x.trim()).filter(Boolean), head = parts[0].replace(/\b(vicinity|near|vic\.?)\b/gi, "").trim(), rest = parts.slice(1).map(nm);
+      let got = 0;
+      if (head.length > 1) { const r = await get("https://www.wikidata.org/w/api.php?" + new URLSearchParams({ action: "wbsearchentities", search: head, language: "en", uselang: "en", type: "item", limit: "7", format: "json", origin: "*" }));
+        const hits = ((r && r.search) || []).filter(h => SETTLE.test(nm(h.description || "")) && (!rest.length || rest.some(x => x.length > 2 && nm(h.description || "").includes(x.replace(/ county$/, "")))));
+        if (hits.length) { const e = await get("https://www.wikidata.org/w/api.php?" + new URLSearchParams({ action: "wbgetentities", ids: hits[0].id, props: "claims", format: "json", origin: "*" }));
+          const c = (((((e || {}).entities || {})[hits[0].id] || {}).claims || {}).P625 || [])[0]; const v = c && c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value;
+          if (v && isFinite(v.latitude) && isFinite(v.longitude)) { GEO.set(p, [+v.latitude.toFixed(4), +v.longitude.toFixed(4)]); got = 1; } } }
+      if (got) hit++; else { GEO.set(p, 0); miss++; }
+    } catch (e) {} } }));
+  log(`Places: ${hit} towns located, ${miss} not found; ${todo.length} places left.`);
 }
 
 // 4c. Missing drawings: walls with photos but few drawings, whose building has a Commons category or a plan image on
