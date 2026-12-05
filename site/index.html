@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0b">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="pinup.wall">
 <title>pinup.wall</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -230,6 +237,32 @@ mark{background:none;color:var(--ink);box-shadow:inset 0 -.45em 0 color-mix(in s
 @media(max-width:600px){.grid{columns:2;column-gap:12px}.board{columns:2}.favs{columns:2}.card .ttl{font-size:14px}
   .sh-row{grid-template-columns:60px minmax(0,1fr) 44px}.sh-row .sz,.sh-row .wh{grid-column:2/3}}
 @media(prefers-reduced-motion:reduce){.stage img.anim,.poster img{transition:none}}
+/* ---------- app: tablets and phones ---------- */
+.top{padding-top:env(safe-area-inset-top)}
+.topin,.sub{padding-left:max(clamp(16px,4vw,56px),env(safe-area-inset-left));padding-right:max(clamp(16px,4vw,56px),env(safe-area-inset-right))}
+.right .btn,.right button{white-space:nowrap}
+@media(min-width:601px) and (max-width:1100px){.grid{columns:3 200px}.hero{min-height:360px}}
+@media(max-width:600px){
+  .topin{padding-top:10px;padding-bottom:8px;gap:10px 12px}.brand{font-size:20px}
+  #themeBtn{padding:0 12px!important}#themeBtn .tl{display:none}
+  #newBtn{padding:0 14px;min-height:40px}
+  /* the three main tabs become an app tab bar at the bottom */
+  .sub{position:fixed;left:0;right:0;bottom:0;z-index:30;justify-content:space-around;gap:0;margin:0;max-width:none;
+    padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}
+  .sub .tab{flex:1;min-height:48px;font-size:12px}
+  body{padding-bottom:calc(68px + env(safe-area-inset-bottom))}
+  .toast{bottom:calc(80px + env(safe-area-inset-bottom))!important}
+  /* section tabs swipe sideways instead of wrapping */
+  .seg{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;padding:0 4px 4px;margin:0 -16px;padding-left:16px;padding-right:16px}
+  .seg::-webkit-scrollbar{display:none}.seg>*{flex:0 0 auto}
+  /* a shorter intro over the strips */
+  .hero{min-height:300px;margin-bottom:24px}
+  .hero-head{padding:16px 18px;border-radius:20px;margin:0 12px!important}
+  .hero-head h1{font-size:clamp(28px,9vw,40px)}.hero-head .lede{font-size:14px;margin-top:6px}
+  .wallbar{flex-wrap:wrap;justify-content:center;gap:8px}
+  .head h1{font-size:clamp(28px,9vw,44px)}
+}
+@media(display-mode:standalone){.brand{cursor:default}}
 .xbar{margin:18px auto 0;max-width:1200px;padding:0 16px}.iggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:20px;align-items:start}
 .poster.igp{aspect-ratio:1;background:#fff}
 .poster.igp iframe{position:absolute;left:0;top:-54px;width:100%;height:calc(100% + 420px);border:0;pointer-events:none;background:#fff}
@@ -741,7 +774,7 @@ const $=s=>document.querySelector(s);
 const root=document.documentElement,hostTheme=root.getAttribute("data-theme");
 let theme="auto";try{theme=localStorage.getItem("pw-theme")||"auto"}catch(e){}
 function applyTheme(){if(theme==="auto")root.removeAttribute("data-pw");else root.setAttribute("data-pw",theme);
-  const b=$("#themeBtn");b.textContent={auto:"◐ Auto",light:"○ Light",dark:"● Dark"}[theme];b.setAttribute("aria-label","Colour theme: "+theme+". Change")}
+  const b=$("#themeBtn");b.innerHTML={auto:"◐<span class=\"tl\"> Auto</span>",light:"○<span class=\"tl\"> Light</span>",dark:"●<span class=\"tl\"> Dark</span>"}[theme];b.setAttribute("aria-label","Colour theme: "+theme+". Change")}
 /* ---------- scale figures ---------- */
 const FCOL={ink:"#141414",red:"#E0261B",white:"#F4F4F2",outline:"none"};
 const FIGS={
@@ -1642,5 +1675,6 @@ const slowT=setTimeout(()=>{S.slow=true;render()},10000);
 })();
 }
 </script>
+<script>if("serviceWorker" in navigator&&location.protocol==="https:")addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));</script>
 </body>
 </html>
