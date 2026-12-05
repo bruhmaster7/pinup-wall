@@ -205,6 +205,8 @@ body.dragging::after{content:"Drop sheets to pin a project";position:fixed;inset
 .sh-row{display:grid;grid-template-columns:72px minmax(0,1fr) 150px 70px 70px 44px;gap:8px;align-items:center;padding:10px;background:var(--field);border-radius:14px}
 .sh-row img{width:72px;height:54px;object-fit:cover;background:var(--wall);border-radius:8px}
 .sh-row .i{background:var(--card)}
+.mapbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:center;margin:0 0 12px}.mksw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.leaflet-popup-content{font-family:'Space Grotesk',sans-serif}
 .btn.xm{background:none;border-color:transparent;color:var(--mute);font-family:'Space Mono',monospace;font-size:12px}
 .sh-row .mv{min-width:44px;min-height:36px;padding:0 10px}.sh-row .mv[disabled]{opacity:.35;cursor:default}
 .pv{margin-top:18px;display:grid;gap:10px}
@@ -674,7 +676,7 @@ function merge(o){for(const a of o.arch){const k=a.k;const sheets=(a.w||[]).filt
 window.pwLive.find=async qts=>{await tagsReady;const want=[];
   for(const id of TG.tags){if(TG.got.has(id))continue;const ws=(id+" "+(TG.words[id]||"")).toLowerCase().split(/\s+/);
     if(qts.some(q=>q.length>2&&ws.some(w=>w===q||w.startsWith(q)||q.startsWith(w)&&w.length>3)))want.push(id)}
-  for(const id of want.slice(0,4)){TG.got.add(id);const d=await pre("data/tags/idx/"+id+".json");if(d&&d.arch)merge(d)}};
+  for(const id of want.slice(0,4)){TG.got.add(id);const d=await pre("data/tags/idx/"+String(id).replace(/[^a-z0-9]+/g,"-")+".json");if(d&&d.arch)merge(d)}};
 // Instagram highlights (embeds only; approved by the owner in the builder's GitHub review issue).
 const IG={pages:1,next:1,busy:false};
 pre("data/ig/posts.json").then(d=>{if(d&&Array.isArray(d.posts)&&d.posts.length){IG.pages=d.pages||1;window.PWIG_TOTAL=d.total||d.posts.length;const have=new Set((window.PWIG||[]).map(p=>p.permalink));window.PWIG=(window.PWIG||[]).concat(d.posts.filter(p=>!have.has(p.permalink)));emit()}});
@@ -689,6 +691,7 @@ async function moreSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json"
   while(SV.sn>=SV.next&&SV.got.has(SV.sn))SV.sn--;if(SV.sn<SV.next)return;const i=SV.sn--;SV.got.add(i);
   const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}}
 window.pwLive.more=v=>v==="instagram"?igMore():v==="small"||v==="photosets"?moreSmall():moreSurvey();window.pwLive.small=()=>moreSmall();
+window.pwLive.page=async i=>{if(!SV.meta)SV.meta=await pre("data/survey/meta.json");if(SV.got.has(i))return;SV.got.add(i);const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}};
 // Small sets sit in the last pages of the survey. Load one of them early (a different one each day) so the home strips can mix them in.
 async function sampleSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");const n=SV.meta&&SV.meta.pages;if(!n||!(SV.meta.small>0))return;
   const span=Math.max(1,Math.floor(n/3)),i=n-1-(Math.floor(Date.now()/864e5)%span);if(i<SV.next||SV.got.has(i))return;SV.got.add(i);
@@ -963,12 +966,12 @@ function draw(){
   $("#newBtn").hidden=!(S.uid&&S.db&&S.canWrite!==false);
   const chip=$("#meChip");chip.hidden=!hasMe;if(hasMe)chip.innerHTML=avatar(S.uid,36);
   if(wallCtl){wallCtl.destroy();wallCtl=null}
-  const fn={student:vFeed,instagram:vIG,igpost:vIGPost,small:vSmall,photosets:vPhotoSets,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
-  const EX={feed:1,student:1,search:1,precedents:1,archive:1,instagram:1}[v.v];
+  const fn={student:vFeed,instagram:vIG,igpost:vIGPost,small:vSmall,photosets:vPhotoSets,map:vMap,folder:vFolder,finder:vFinder,precedents:vPrecedents,search:vSearch,archive:vArchive,feed:vFeed,people:vPeople,profile:vProfile,project:vProject,editProfile:vEditProfile,editProject:vEditProject}[v.v]||vFeed;
+  const EX={feed:1,student:1,search:1,precedents:1,archive:1,instagram:1,map:1}[v.v];
   app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
   app.querySelectorAll("[data-xsrc]").forEach(b=>b.onclick=()=>{S.q="";$("#q").value="";S.lim=60;go({v:b.dataset.xsrc})});
-  bindMore();
+  bindMore();if(v.v==='map')bindMap();else if(mapObj){mapObj.remove();mapObj=null}
   resolveNames();
 }
 async function ensureProfile(){if(!S.uid||S.canWrite===false||!S.db)return false;if(S.profiles.has(S.uid))return true;
@@ -1021,7 +1024,7 @@ function suggest(){if(!S.uid)return[];const f=myFollows(),mine=S.crits.get(S.uid
 
 /* ---------- explore: one tab for the feed, search, precedents and the archive ---------- */
 function exploreBar(v){const on=k=>k==="feed"?(v.v==="feed"):v.v===k;const q=S.q.trim();
-  return `<div class="xbar"><div class="seg" role="group" aria-label="Show">${[["feed","All"],["student","Student work"],...(window.PWIG&&PWIG.length?[["instagram","From Instagram"]]:[]),["precedents","Precedents"],["archive","Archive"]].map(([k,l])=>`<button data-xsrc="${k}" aria-pressed="${!q&&on(k)}">${l}</button>`).join("")}</div>${q&&v.v==="search"?`<p class="mono mute" style="text-align:center;font-size:12px;margin:8px 0 0">[ searching everything · <button class="link" data-xsrc="feed">clear</button> ]</p>`:""}</div>`}
+  return `<div class="xbar"><div class="seg" role="group" aria-label="Show">${[["feed","All"],["student","Student work"],...(window.PWIG&&PWIG.length?[["instagram","From Instagram"]]:[]),["precedents","Precedents"],["map","Map"],["archive","Archive"]].map(([k,l])=>`<button data-xsrc="${k}" aria-pressed="${!q&&on(k)}">${l}</button>`).join("")}</div>${q&&v.v==="search"?`<p class="mono mute" style="text-align:center;font-size:12px;margin:8px 0 0">[ searching everything · <button class="link" data-xsrc="feed">clear</button> ]</p>`:""}</div>`}
 function precStrip(){const as=[...S.precArch.values()].filter(a=>!a.small&&!a.photo).sort((a,b)=>(b.dn||0)-(a.dn||0)||String(a.title).localeCompare(String(b.title))).slice(0,10);if(as.length<3)return "";
   return `<section class="sec" style="margin-top:48px"><div class="sec-h"><h2>Precedents to draw from</h2><button class="link" data-xsrc="precedents">All precedents</button></div><div class="grid">${as.map(archCard).join("")}</div></section>`}
 const igHidden=()=>{let mine=[];try{mine=JSON.parse(localStorage.getItem("pw-ighide")||"[]")}catch(e){}return new Set((((window.PWADMIN||{}).igHidden)||[]).concat(mine))};
@@ -1221,6 +1224,39 @@ function bindMore(){if(xmIO){xmIO.disconnect();xmIO=null}const b=app.querySelect
     render();await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)));scrollTo({top:y});if(app.querySelectorAll(".card").length<=before){xmEnd=S.view.v+"|"+S.lim;const nb=app.querySelector("[data-xmore]");if(nb)(nb.closest("p,div")||nb).style.display="none"}};
   b.onclick=more;
   if("IntersectionObserver" in window){xmIO=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))more()},{rootMargin:"900px 0px"});xmIO.observe(b)}}
+/* ---------- map: every wall whose building has coordinates (data/map.json), clustered, with kind filters and a year slider ---------- */
+const MAPK=[["Drawing walls","#257de0"],["Small sets","#00b894"],["Photo sets","#f47230"]];
+let mapLib=null,mapObj=null,mapData=null;const mapOn={0:1,1:1,2:1};let mapFrom=1000;
+const loadMapLib=()=>mapLib||(mapLib=new Promise((res,rej)=>{const css=["https://unpkg.com/leaflet@1.9.4/dist/leaflet.css","https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css","https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"];
+  for(const h of css){const l=document.createElement("link");l.rel="stylesheet";l.href=h;document.head.appendChild(l)}
+  const a=document.createElement("script");a.src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";a.onload=()=>{const b=document.createElement("script");b.src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js";b.onload=()=>res(window.L);b.onerror=rej;document.head.appendChild(b)};a.onerror=rej;document.head.appendChild(a)}));
+function vMap(){return `<div class="head" style="margin-bottom:12px"><div class="mono mute">[ Precedents · Map ]</div><h1 class="doto">Map</h1><p class="lede">Every precedent whose building has a known location. Zoom in to split the clusters; tap a pin to open its wall.</p></div>
+  <div class="mapbar"><div class="seg" role="group" aria-label="Kinds">${MAPK.map(([l,c],i)=>`<button data-mk="${i}" aria-pressed="${!!mapOn[i]}"><span class="mksw" style="background:${c}"></span>${l}</button>`).join("")}</div>
+   <label class="mono mute" for="mapYr" style="font-size:12px">Built from <b id="mapYrO">${mapFrom<=1000?"any year":mapFrom}</b></label><input type="range" id="mapYr" min="1000" max="2025" step="25" value="${mapFrom}" style="width:min(260px,60vw)">
+   <button class="btn mono" id="mapNear">Near me</button></div>
+  <div id="pwmap" style="height:min(72vh,760px);border-radius:16px;overflow:hidden;background:var(--card)"><p class="mono mute" style="padding:24px">Loading the map…</p></div>
+  <p class="mono mute" id="mapInfo" style="font-size:12px;text-align:center;margin-top:8px"></p>`}
+async function bindMap(){const el=$("#pwmap");if(!el)return;let L;try{[L,mapData]=await Promise.all([loadMapLib(),mapData||fetch("data/map.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null)])}catch(e){el.innerHTML=`<p class="mono mute" style="padding:24px">The map couldn't load. Check your connection.</p>`;return}
+  if(!$("#pwmap"))return;el.innerHTML="";if(mapObj){mapObj.remove();mapObj=null}
+  const m=mapObj=L.map(el,{worldCopyJump:true,zoomControl:true}).setView([30,10],2);
+  L.tileLayer("https://{s}.basemaps.cartocdn.com/"+(document.documentElement.getAttribute("data-pw")==="light"?"light_all":"dark_all")+"/{z}/{x}/{y}{r}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors © CARTO"}).addTo(m);
+  const cl=L.markerClusterGroup({showCoverageOnHover:false,maxClusterRadius:48,chunkedLoading:true});m.addLayer(cl);
+  const draw=()=>{cl.clearLayers();if(!mapData||!mapData.w){$("#mapInfo").textContent="Pins appear as buildings are matched to Wikidata. It runs with every build, so check back soon.";return}
+    const ms=[];for(const p of mapData.w){if(!mapOn[p[3]]||(mapFrom>1000&&(!p[2]||p[2]<mapFrom)))continue;
+      const mk=L.circleMarker([p[0],p[1]],{radius:6,weight:1.5,color:"#fff",fillColor:MAPK[p[3]][1],fillOpacity:.95});
+      mk.bindPopup(()=>{const d=document.createElement("div");d.innerHTML=`<b>${esc(p[6])}</b><br><span style="font-size:12px">${p[2]?esc(p[2])+" · ":""}${esc(MAPK[p[3]][0].replace(/s$/,""))}</span><br><button class="btn mono" style="margin-top:8px">Open the wall</button>`;d.querySelector("button").onclick=()=>openFromMap(mapData.k[p[4]],p[5],p[6]);return d});ms.push(mk)}
+    cl.addLayers(ms);$("#mapInfo").textContent=`${ms.length.toLocaleString()} of ${mapData.w.length.toLocaleString()} located precedents shown.`};
+  draw();
+  app.querySelectorAll("[data-mk]").forEach(b=>b.onclick=()=>{const i=+b.dataset.mk;mapOn[i]=mapOn[i]?0:1;b.setAttribute("aria-pressed",!!mapOn[i]);draw()});
+  const yr=$("#mapYr");yr.oninput=()=>{mapFrom=+yr.value;$("#mapYrO").textContent=mapFrom<=1000?"any year":mapFrom};yr.onchange=draw;
+  $("#mapNear").onclick=()=>{if(!navigator.geolocation){toast("Your browser can't share your location.");return}navigator.geolocation.getCurrentPosition(p=>m.setView([p.coords.latitude,p.coords.longitude],12),()=>toast("Location not shared."))};
+  setTimeout(()=>m.invalidateSize(),60)}
+// Opening a pin: load the data page that holds its collection, then open the wall.
+async function openFromMap(k,page,name){toast("Opening…");try{if(window.pwLive&&pwLive.page)await pwLive.page(page)}catch(e){}
+  const uid="pa:"+k,sl=x=>String(x).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,48)||"x";
+  for(let i=0;i<40;i++){const a=archOf(uid);if(a&&a.projects&&a.projects.size){const id=a.projects.has(sl(name))?sl(name):[...a.projects.keys()].find(x=>x.startsWith(sl(name).slice(0,20)))||[...a.projects.keys()][0];go({v:"project",uid,id});return}await new Promise(r=>setTimeout(r,150))}
+  toast("That wall isn't loaded yet. Try again in a moment.")}
+
 function vSmall(){const ps=smallProjects(),lim=S.lim||60;if(ps.length<lim&&window.pwLive&&pwLive.small&&!vSmall.busy){vSmall.busy=1;pwLive.small().then(()=>{vSmall.busy=0;if(S.view.v==="small"&&smallProjects().length>ps.length)render()}).catch(()=>vSmall.busy=0)}
   return `<div class="head"><div class="mono mute">[ Precedents · Small sets ]</div><h1 class="doto">Small sets</h1><p class="lede">Buildings with only 1 to 4 drawings in the open archives: single plans, a lone section, an elevation or two. Kept apart from the main walls, and still found by search.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="precedents">Back to precedents</button></div></div>
   ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading small sets…</div>`}`}
