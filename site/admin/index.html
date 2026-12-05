@@ -54,7 +54,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 <script>
 (()=>{
 const SB_URL="https://gzcnkkazatenkbcpxuqi.supabase.co",SB_KEY="sb_publishable_9aInxcousPj2SHk54c1UGA_9XegfQ7w",REPO="bruhmaster7/pinup-wall";
-const SOURCES=[["architects","Architect walls (Wikidata, Commons, museums)"],["tub","Architekturmuseum TU Berlin"],["arkdes","ArkDes, Sweden"],["albertina","Albertina, Vienna"],["labw","Landesarchiv Baden-Württemberg"],["fotothek","Deutsche Fotothek"],["rijks","Rijksmuseum"],["habs","Historic American Buildings Survey"],["haer","Historic American Engineering Record"],["folders","Wikimedia Commons drawing folders"],["sweep","Building sweep (Wikidata + Commons)"],["instagram","Instagram highlights"]];
+const SOURCES=[["architects","Architect walls (Wikidata, Commons, museums)"],["tub","Architekturmuseum TU Berlin"],["arkdes","ArkDes, Sweden"],["albertina","Albertina, Vienna"],["labw","Landesarchiv Baden-Württemberg"],["fotothek","Deutsche Fotothek"],["rijks","Rijksmuseum"],["habs","Historic American Buildings Survey"],["haer","Historic American Engineering Record"],["folders","Wikimedia Commons drawing folders"],["sweep","Building sweep (Wikidata + Commons)"],["instagram","Instagram highlights"],["habsphotos","HABS/HAER photo sets (sites with photographs only)"],["sweepphotos","Building sweep photo sets (Commons)"],["articles","Article tags (Wikipedia and Wikidata, 10+ tags per wall)"]];
 const $=s=>document.querySelector(s),app=$("#app");
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const fmt=n=>(+n||0).toLocaleString();
@@ -104,15 +104,21 @@ async function loadDocs(){const {data,error}=await sb.from("docs").select("colle
   S.docs={};for(const d of data){(S.docs[d.collection]||(S.docs[d.collection]=[])).push(d)}
   const c=(S.docs.admin||[]).find(d=>d.id==="config");S.cfg={hidden:[],sources:{},banned:[],hiddenProjects:[],banner:"",...(c?c.data:{})}}
 async function loadAll(){
-  const [idx,meta,tags,dd,ig,held]=await Promise.all([pub("data/index.json"),pub("data/survey/meta.json"),pub("data/tags/meta.json"),pub("data/dedupe.json"),pub("data/ig/posts.json"),pub("data/ig/held.json"),loadDocs()]);
-  S.dedupe=dd;S.ig=ig;S.held=held;S.tags=tags;S.index=idx;S.meta=meta;
+  const [idx,meta,tags,dd,ig,held,bj]=await Promise.all([pub("data/index.json"),pub("data/survey/meta.json"),pub("data/tags/meta.json"),pub("data/dedupe.json"),pub("data/ig/posts.json"),pub("data/ig/held.json"),pub("data/build.json"),loadDocs()]);
+  S.build=bj;S.dedupe=dd;S.ig=ig;S.held=held;S.tags=tags;S.index=idx;S.meta=meta;
   fetch(`https://api.github.com/repos/${REPO}/actions/runs?per_page=10`).then(r=>r.json()).then(j=>{S.runs=j.workflow_runs||[];if(S.tab==="overview"||S.tab==="builder")render()}).catch(()=>{});
   loadSurvey();
 }
 async function loadSurvey(){if(!S.meta||S.survey)return;const pages=await Promise.all(Array.from({length:S.meta.pages},(_,i)=>pub(`data/survey/${i}.json`)));
-  S.survey=pages.filter(Boolean).flatMap(p=>p.arch);if(S.tab==="overview"||S.tab==="precedents")render()}
+  S.survey=pages.filter(Boolean).flatMap(p=>p.arch);snapshot();if(S.tab==="overview"||S.tab==="precedents")render()}
+// Numbers for the overview, and a daily snapshot kept in the admin settings so the overview can show trends.
+function counts(){const sv=S.survey||[];let main=0,small=0,photo=0,img=0,t10=0,walls=0;for(const a of sv){for(const w of a.w){walls++;img+=(w.n||0)+(w.p||0);if((w.t||[]).length>=10)t10++;if(/^s-photo-/.test(a.k))photo++;else if(/^s-small-/.test(a.k))small++;else main++}}
+  const arch=(S.index&&S.index.arch||[]).filter(a=>a.b),aw=arch.reduce((t,a)=>t+(a.w||[]).filter(w=>w.n>=5).length,0),ad=arch.reduce((t,a)=>t+(a.dn||0),0);
+  return {projects:main+small+photo+aw,main:main+aw,small,photo,images:img+ad,t10,walls,tagged:S.tags&&S.tags.images||0,ig:S.ig&&S.ig.total||0,held:S.held&&S.held.total||0,uploads:projects().length,people:(S.docs.profiles||[]).length}}
+async function snapshot(){const h=S.cfg.stats||(S.cfg.stats=[]),last=h[h.length-1];if(last&&Date.now()-last.at<20*36e5)return;const c=counts();h.push({at:Date.now(),...c});if(h.length>120)h.splice(0,h.length-120);await saveCfg(" ")}
+const trend=k=>{const h=S.cfg.stats||[],now=counts()[k];const old=[...h].reverse().find(x=>Date.now()-x.at>=20*36e5);if(!old||old[k]==null)return "";const d=now-old[k],days=Math.max(1,Math.round((Date.now()-old.at)/864e5));return d?`<div class="mono" style="font-size:12px;color:${d>0?"var(--ok,#1a7f37)":"var(--red)"}">${d>0?"+":""}${fmt(d)} in ${days} day${days>1?"s":""}</div>`:""};
 async function saveCfg(note){const {error}=await sb.from("docs").upsert({collection:"admin",id:"config",data:S.cfg,owner:S.me.id});
-  if(error){toast("Couldn't save: "+error.message);return false}toast(note||"Saved.");return true}
+  if(error){toast("Couldn't save: "+error.message);return false}if(note!==" ")toast(note||"Saved.");return true}
 const profiles=()=>new Map((S.docs.profiles||[]).map(d=>[d.id,d.data||{}]));
 const nameOf=uid=>{const p=profiles().get(uid)||{};return p.name||p.school||("Guest "+uid.slice(0,6))};
 const projects=()=>(S.docs.projects||[]).flatMap(d=>((d.data||{}).list||[]).map(p=>({...p,owner:d.id,updated:d.updated_at})));
@@ -139,13 +145,18 @@ V.overview=()=>{
   const run=(S.runs||[])[0];
   return `<h2>Overview</h2><p class="lede">Live numbers from the published site and the database.${S.survey?"":" Counting collections…"}</p>
   <div class="tiles">
-   <div class="tile"><div class="mono mute">Precedent projects</div><div class="v">${fmt(aw+sw)}</div></div>
-   <div class="tile"><div class="mono mute">Precedent images</div><div class="v">${fmt(ad+sd)}</div></div>
+   ${(()=>{const c=counts();return `<div class="tile"><div class="mono mute">Precedent projects</div><div class="v">${fmt(c.projects)}</div>${trend("projects")}</div>
+   <div class="tile"><div class="mono mute">5+ drawing walls</div><div class="v">${fmt(c.main)}</div>${trend("main")}</div>
+   <div class="tile"><div class="mono mute">Small sets</div><div class="v">${fmt(c.small)}</div>${trend("small")}</div>
+   <div class="tile"><div class="mono mute">Photo sets</div><div class="v">${fmt(c.photo)}</div>${trend("photo")}</div>
+   <div class="tile"><div class="mono mute">Precedent images</div><div class="v">${fmt(c.images)}</div>${trend("images")}</div>
+   <div class="tile"><div class="mono mute">Walls with 10+ tags</div><div class="v">${c.walls?Math.round(c.t10/c.walls*100)+"%":"…"}</div><div class="mono mute" style="font-size:12px">${fmt(c.t10)} of ${fmt(c.walls)}</div></div>
+   <div class="tile"><div class="mono mute">Instagram shown · held</div><div class="v">${fmt(c.ig)} <span class="mute" style="font-size:16px">· ${fmt(c.held)}</span></div></div>`})()}
    <div class="tile"><div class="mono mute">Student projects</div><div class="v">${fmt(projects().length)}</div></div>
    <div class="tile"><div class="mono mute">People</div><div class="v">${fmt((S.docs.profiles||[]).length)}</div></div>
    <div class="tile"><div class="mono mute">Open reports</div><div class="v" style="${reports().length?"color:var(--red)":""}">${fmt(reports().length)}</div></div>
    <div class="tile"><div class="mono mute">Images tagged</div><div class="v">${fmt(S.tags&&S.tags.images)}</div></div>
-   <div class="tile"><div class="mono mute">Instagram featured</div><div class="v">${fmt((S.cfg.igPosts||[]).length)}</div></div>
+   
    <div class="tile"><div class="mono mute">Builder</div><div class="v" style="font-size:16px;padding-top:8px">${run?`${pill(run)} <span class="mono mute">${ago(run.updated_at)}</span>`:"…"}</div></div>
   </div>
   <h3>By source</h3><table><thead><tr><th>Source</th><th class="num">Collections</th><th class="num">Projects</th><th class="num">Images</th></tr></thead><tbody>
@@ -185,14 +196,26 @@ B.people=()=>{bindSearch();bindModeration()};
 
 V.precedents=()=>{const q=S.q.toLowerCase(),rows=[];
   if(q.length>=2){for(const a of (S.index&&S.index.arch||[]))for(const w of a.w||[])if((a.n+" "+w.g).toLowerCase().includes(q))rows.push({k:a.k,n:a.n,g:w.g,c:w.c,n2:w.n});
-    for(const a of S.survey||[]){const cm=a.n.toLowerCase().includes(q);for(const w of a.w)if(cm||w.g.toLowerCase().includes(q))rows.push({k:a.k,n:a.n,g:w.g,c:w.c,n2:w.n})}}
+    for(const a of S.survey||[]){const cm=a.n.toLowerCase().includes(q);for(const w of a.w)if(cm||w.g.toLowerCase().includes(q))rows.push({k:a.k,n:a.n,g:w.g,o:w.o,t:w.t||[],c:w.c,n2:(w.n||0)+(w.p||0)})}}
   const hid=S.cfg.hidden;
   return `<h2>Precedents</h2><p class="lede">Hide a wall or a whole collection built from the open archives. The builder applies it at its next update (within about 40 minutes).</p>
   <div class="row" style="margin-bottom:12px"><label class="mono" for="q">Search walls</label><input id="q" type="search" value="${esc(S.q)}" placeholder="Building, architect or collection" style="flex:1;max-width:420px">${S.survey?"":`<span class="mono mute">Loading collections…</span>`}</div>
   ${q.length>=2?`<table><thead><tr><th></th><th>Wall</th><th>Collection</th><th class="num">Drawings</th><th></th></tr></thead><tbody>
-   ${rows.slice(0,200).map(r=>{const wk=r.k+"|"+r.g;return `<tr><td>${r.c&&r.c.src?`<img class="thumb" alt="" loading="lazy" src="${esc(r.c.src)}">`:""}</td><td>${esc(r.g)}</td><td>${esc(r.n)}</td><td class="num">${fmt(r.n2)}</td><td><div class="row"><button data-hide="${esc(wk)}">${hid.includes(wk)?"Unhide wall":"Hide wall"}</button><button class="q" data-hide="${esc(r.k)}">${hid.includes(r.k)?"Unhide collection":"Hide collection"}</button></div></td></tr>`}).join("")||`<tr><td colspan="5" class="mute">No walls match.</td></tr>`}</tbody></table>${rows.length>200?`<p class="mono mute">Showing 200 of ${fmt(rows.length)}. Narrow the search.</p>`:""}`:`<p class="mute">Type at least 2 letters.</p>`}
+   ${rows.slice(0,200).map(r=>{const wk=r.k+"|"+(r.o||r.g),ed=(S.cfg.tagEdits||{})[wk]||{},open=S.tagOpen===wk;return `<tr><td>${r.c&&r.c.src?`<img class="thumb" alt="" loading="lazy" src="${esc(r.c.src)}">`:""}</td><td>${esc(r.g)}${r.o?` <span class="mono mute">(was ${esc(r.o)})</span>`:""}<div class="mono mute" style="font-size:11px;margin-top:4px">${r.t.length} tags · <button class="q" data-tags="${esc(wk)}" style="font-size:11px;padding:2px 6px">${open?"Close tags":"Tags"}</button> <button class="q" data-ren="${esc(wk)}" style="font-size:11px;padding:2px 6px">Rename</button> <button class="q" data-merge="${esc(wk)}" style="font-size:11px;padding:2px 6px">Merge into…</button></div>
+   ${open?`<div class="card" style="margin-top:8px"><div class="row" style="flex-wrap:wrap;gap:6px">${[...new Set([...r.t.filter(t=>!(ed.remove||[]).includes(t)),...(ed.add||[])])].map(t=>`<span class="pill">${esc(t)} <button class="q" data-tagdel="${esc(t)}" aria-label="Remove tag ${esc(t)}" style="padding:0 4px">×</button></span>`).join("")}</div>
+    <form class="row" data-tagadd="${esc(wk)}" style="margin-top:8px"><input name="t" placeholder="Add a tag, like brutalist" aria-label="New tag" style="max-width:240px"><button>Add</button></form><p class="mono mute" style="font-size:11px;margin:6px 0 0">Changes apply at the next update.</p></div>`:""}</td><td>${esc(r.n)}</td><td class="num">${fmt(r.n2)}</td><td><div class="row"><button data-hide="${esc(wk)}">${hid.includes(wk)?"Unhide wall":"Hide wall"}</button><button class="q" data-hide="${esc(r.k)}">${hid.includes(r.k)?"Unhide collection":"Hide collection"}</button></div></td></tr>`}).join("")||`<tr><td colspan="5" class="mute">No walls match.</td></tr>`}</tbody></table>${rows.length>200?`<p class="mono mute">Showing 200 of ${fmt(rows.length)}. Narrow the search.</p>`:""}`:`<p class="mute">Type at least 2 letters.</p>`}
   <h3>Hidden (${hid.length})</h3>${hid.length?`<table><tbody>${hid.map(k=>`<tr><td class="mono">${esc(k.replace("|"," · "))}</td><td><button data-hide="${esc(k)}">Unhide</button></td></tr>`).join("")}</tbody></table>`:`<p class="mute">Nothing hidden.</p>`}`};
-B.precedents=()=>{bindSearch();app.querySelectorAll("[data-hide]").forEach(b=>b.onclick=async()=>{const k=b.dataset.hide,h=S.cfg.hidden;const i=h.indexOf(k);i<0?h.push(k):h.splice(i,1);if(await saveCfg(i<0?"Hidden. Gone from the site at the next update.":"Unhidden."))render()})};
+B.precedents=()=>{bindSearch();
+  app.querySelectorAll("[data-tags]").forEach(b=>b.onclick=()=>{S.tagOpen=S.tagOpen===b.dataset.tags?null:b.dataset.tags;render()});
+  const ed=()=>{const E=S.cfg.tagEdits||(S.cfg.tagEdits={});return E[S.tagOpen]||(E[S.tagOpen]={add:[],remove:[]})};
+  app.querySelectorAll("[data-tagdel]").forEach(b=>b.onclick=async()=>{const e=ed(),t=b.dataset.tagdel;e.add=e.add.filter(x=>x!==t);if(!e.remove.includes(t))e.remove.push(t);if(await saveCfg("Tag removed. Applies at the next update."))render()});
+  app.querySelectorAll("[data-tagadd]").forEach(f=>f.onsubmit=async ev=>{ev.preventDefault();const t=String(f.t.value||"").trim().toLowerCase().slice(0,40);if(!t)return;const e=ed();e.remove=e.remove.filter(x=>x!==t);if(!e.add.includes(t))e.add.push(t);if(await saveCfg("Tag added. Applies at the next update."))render()});
+  app.querySelectorAll("[data-ren]").forEach(b=>b.onclick=async()=>{const k=b.dataset.ren,cur=(S.cfg.renames||{})[k]||k.split("|").slice(1).join("|");const n=prompt("New name for this wall (leave empty to undo a rename):",cur);if(n===null)return;
+    const R=S.cfg.renames||(S.cfg.renames={});if(n.trim()&&n.trim()!==k.split("|").slice(1).join("|"))R[k]=n.trim().slice(0,120);else delete R[k];if(await saveCfg("Renamed. Applies at the next update."))render()});
+  app.querySelectorAll("[data-merge]").forEach(b=>b.onclick=async()=>{const from=b.dataset.merge,q=prompt("Merge this wall into which wall? Type part of its name:");if(!q)return;const ql=q.toLowerCase(),hits=[];
+    for(const a of S.survey||[])for(const w of a.w){const key=a.k+"|"+(w.o||w.g);if(key!==from&&w.g.toLowerCase().includes(ql))hits.push([key,w.g+" · "+a.n])}
+    if(!hits.length){toast("No wall matches that name.");return}const pick=hits.length===1?hits[0]:hits[(+prompt(hits.slice(0,9).map((h,i)=>`${i+1}. ${h[1]}`).join("\n")+"\n\nNumber of the wall to merge into:")||0)-1];
+    if(!pick)return;if(!confirm(`Move this wall's sheets into “${pick[1]}” and remove it?`))return;const M=S.cfg.merges||(S.cfg.merges={});M[from]=pick[0];if(await saveCfg("Merged. Applies at the next update."))render()});app.querySelectorAll("[data-hide]").forEach(b=>b.onclick=async()=>{const k=b.dataset.hide,h=S.cfg.hidden;const i=h.indexOf(k);i<0?h.push(k):h.splice(i,1);if(await saveCfg(i<0?"Hidden. Gone from the site at the next update.":"Unhidden."))render()})};
 
 V.sources=()=>`<h2>Sources</h2><p class="lede">Switch an archive off to stop the builder adding from it. What's already published stays. Hide its collections under Precedents to take them down.</p>
   ${SOURCES.map(([k,l])=>{const onn=S.cfg.sources[k]!==false;return `<div class="switch"><span>${esc(l)}</span><button role="switch" aria-checked="${onn}" data-src="${k}" class="${onn?"r":""}">${onn?"On":"Off"}</button></div>`}).join("")}`;
@@ -203,20 +226,33 @@ V.duplicates=()=>{const d=S.dedupe;return `<h2>Duplicates</h2><p class="lede">Th
   <p class="mono mute">Last check ${ago(d.at)}. Fingerprints exist only for images the tagger has seen, so more repeats are caught as tagging goes on.</p>
   <h3>Merges</h3><table><thead><tr><th>From</th><th>Into</th></tr></thead><tbody>${(d.merged||[]).slice().reverse().slice(0,300).map(m=>`<tr><td>${esc(m[0])}</td><td>${esc(m[1])}</td></tr>`).join("")||`<tr><td colspan="2" class="mute">None yet.</td></tr>`}</tbody></table>`:`<p class="mute">No report yet. It appears after the builder's next update.</p>`}`};
 
-V.builder=()=>`<h2>Builder</h2><p class="lede">The builder runs nonstop on GitHub Actions, about 5½ hours per run, and publishes every 40 minutes. To start, stop or watch a run, use GitHub.</p>
+V.builder=()=>`<h2>Builder</h2>${buildSummary()}<p class="lede">The builder runs nonstop on GitHub Actions, about 5½ hours per run, and publishes every 40 minutes. To start, stop or watch a run, use GitHub.</p>
   <div class="row" style="margin-bottom:12px"><a href="https://github.com/${REPO}/actions/workflows/build.yml" target="_blank" rel="noopener">Open runs on GitHub</a></div>
   <table><thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Updated</th></tr></thead><tbody>
   ${(S.runs||[]).map(r=>`<tr><td><a href="${esc(r.html_url)}" target="_blank" rel="noopener">#${r.run_number}</a> <span class="mono mute">${esc(r.event)}</span></td><td>${pill(r)}</td><td>${new Date(r.run_started_at||r.created_at).toLocaleString()}</td><td>${ago(r.updated_at)}</td></tr>`).join("")||`<tr><td colspan="4" class="mute">Loading…</td></tr>`}</tbody></table>`;
 
+function buildSummary(){const b=S.build;if(!b||!b.lines)return `<p class="mute">The run summary appears after the builder's next update.</p>`;
+  const key=/Survey:|Tags:|Tagged |Articles:|HABS\/HAER photographs|Duplicates:|Instagram|Repair|failed|error|could not|skipped|new walls|Deploy/i,lines=b.lines.filter(l=>key.test(l)).slice(-30);
+  const bad=b.lines.filter(l=>/failed|error|ERR|Tagging skipped/i.test(l)).length,old=Date.now()-b.at>90*60e3;
+  return `<div class="card" style="margin-bottom:16px"><div class="row" style="justify-content:space-between"><b>Latest run</b><span class="mono mute">updated ${ago(b.at)}${b.run?` · <a href="https://github.com/${REPO}/actions/runs/${esc(b.run)}" target="_blank" rel="noopener">run ${esc(b.run)}</a>`:""}</span></div>
+   ${old?`<p class="pill bad" style="display:inline-block">No update for ${ago(b.at)}: check the runs on GitHub</p>`:""}${bad?`<p class="pill bad" style="display:inline-block">${bad} warning${bad>1?"s":""} in the log</p>`:`<p class="pill ok" style="display:inline-block">Healthy</p>`}
+   <pre class="mono" style="white-space:pre-wrap;font-size:12px;max-height:340px;overflow:auto;margin:10px 0 0">${esc(lines.join("\n"))}</pre>
+   <details><summary class="mono">Full log (last ${b.lines.length} lines)</summary><pre class="mono" style="white-space:pre-wrap;font-size:12px;max-height:420px;overflow:auto">${esc(b.lines.join("\n"))}</pre></details></div>`}
 V.instagram=()=>{const mine=S.cfg.igPosts||[];return `<h2>Instagram</h2><p class="lede">Paste the link to a student's Instagram post and it appears on the site under Explore → From Instagram, as Instagram's own embed: it stays on their account, shows their handle and links back. It disappears if they delete the post. No Meta account or app needed.</p>
   <form id="igf" class="card" novalidate><div class="row"><input id="igu" type="url" placeholder="https://www.instagram.com/p/…" style="flex:1;min-width:260px" aria-label="Instagram post link"><input id="igb" placeholder="@student (optional)" style="width:200px" aria-label="Student's handle"><button class="r">Add to the site</button></div><p class="err" id="ige" role="alert"></p></form>
   <h3>On the site (${mine.length})</h3><table><tbody>${mine.slice().reverse().map(p=>`<tr><td><a href="${esc(p.permalink)}" target="_blank" rel="noopener">${esc(p.permalink.replace("https://www.instagram.com",""))}</a></td><td>${esc(p.by||"")}</td><td class="mono mute">${ago(p.added)}</td><td><button data-igdel="${esc(p.permalink)}">Remove</button></td></tr>`).join("")||`<tr><td class="mute">Nothing yet. Paste a link above.</td></tr>`}</tbody></table>
   <h3>Held for review (${fmt(S.held&&S.held.total)})</h3><p class="lede">To be careful, posts from repost accounts, firms and shops, very frequent posters, and posts with no account name aren't shown until you approve them, account by account. Approved accounts appear at the next update (about 40 minutes).</p>
-  ${S.held&&S.held.accounts&&S.held.accounts.length?`<table><thead><tr><th>Account</th><th class="num">Posts</th><th>Why held</th><th>Examples</th><th></th></tr></thead><tbody>${S.held.accounts.slice(0,200).map(h=>{const appr=(S.cfg.igApproved||[]).includes(h.by);return `<tr><td>${h.by==="__noname__"?"<i>No account name</i>":esc(h.by)}</td><td class="num">${fmt(h.count)}</td><td class="mute">${esc(h.reason)}</td><td>${h.samples.map((u,i)=>`<a href="${esc(u)}" target="_blank" rel="noopener">${i+1}</a>`).join(" ")}</td><td>${appr?`<span class="pill ok">approved</span>`:`<button data-igok="${esc(h.by)}">Approve account</button>`}</td></tr>`}).join("")}</tbody></table>`:`<p class="mute">Nothing held${S.held?"":" (the list appears after the next update)"}.</p>`}
+  ${S.held&&S.held.accounts&&S.held.accounts.length?`<div class="row" style="margin-bottom:8px;gap:8px;flex-wrap:wrap"><button id="igSelAll" class="q">Select all shown</button><button id="igApprSel" class="r">Approve selected</button><button id="igBlockSel">Turn away selected</button><span class="mono mute" id="igSelN">0 selected</span></div>
+  <table><thead><tr><th></th><th>Account</th><th class="num">Posts</th><th>Why held</th><th>Examples</th><th></th></tr></thead><tbody>${S.held.accounts.filter(h=>!(S.cfg.igBlocked||[]).includes(h.by)).slice(0,300).map(h=>{const appr=(S.cfg.igApproved||[]).includes(h.by);return `<tr><td>${appr?"":`<input type="checkbox" data-igsel="${esc(h.by)}" aria-label="Select ${esc(h.by)}">`}</td><td>${h.by==="__noname__"?"<i>No account name</i>":esc(h.by)}</td><td class="num">${fmt(h.count)}</td><td class="mute">${esc(h.reason)}</td><td>${h.samples.map((u,i)=>`<a href="${esc(u)}" target="_blank" rel="noopener">${i+1}</a>`).join(" ")}</td><td>${appr?`<span class="pill ok">approved</span>`:`<button data-igok="${esc(h.by)}">Approve account</button>`}</td></tr>`}).join("")}</tbody></table>`:`<p class="mute">Nothing held${S.held?"":" (the list appears after the next update)"}.</p>`}
   <h3>Hide a post</h3><p class="lede">${fmt(S.ig&&S.ig.total)} posts come from your imported list. To take one down, paste its link.</p>
   <form id="ighf" class="row"><input id="ighu" type="url" placeholder="https://www.instagram.com/p/…" style="flex:1;max-width:520px" aria-label="Post to hide"><button>Hide from the site</button></form>
   <p class="mono mute">Hidden: ${fmt((S.cfg.igHidden||[]).length)}. Remove any post when the student asks.</p>`};
 B.instagram=()=>{$("#igu").oninput=()=>{$("#ige").textContent=""};
+  const sel=()=>[...app.querySelectorAll("[data-igsel]:checked")].map(x=>x.dataset.igsel),cnt=()=>{const n=$("#igSelN");if(n)n.textContent=sel().length+" selected"};
+  app.querySelectorAll("[data-igsel]").forEach(x=>x.onchange=cnt);
+  if($("#igSelAll"))$("#igSelAll").onclick=()=>{app.querySelectorAll("[data-igsel]").forEach(x=>x.checked=true);cnt()};
+  if($("#igApprSel"))$("#igApprSel").onclick=async()=>{const l=sel();if(!l.length){toast("Select accounts first.");return}const a=S.cfg.igApproved||(S.cfg.igApproved=[]);for(const x of l)if(!a.includes(x))a.push(x);if(await saveCfg(`Approved ${l.length} account${l.length>1?"s":""}. Their posts appear at the next update.`))render()};
+  if($("#igBlockSel"))$("#igBlockSel").onclick=async()=>{const l=sel();if(!l.length){toast("Select accounts first.");return}if(!confirm(`Turn away ${l.length} account${l.length>1?"s":""}? Their posts won't appear on the site.`))return;const b=S.cfg.igBlocked||(S.cfg.igBlocked=[]);for(const x of l)if(!b.includes(x))b.push(x);if(await saveCfg("Turned away. They're out of the review list."))render()};
   $("#igf").onsubmit=async e=>{e.preventDefault();const raw=$("#igu").value.trim(),m=raw.match(/^https?:\/\/(www\.)?instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(p|reel|tv)\/([A-Za-z0-9_-]+)/);
     if(!m){$("#ige").textContent="Paste a link to an Instagram post, like https://www.instagram.com/p/ABC123/";return}
     const permalink=`https://www.instagram.com/${m[2]}/${m[3]}/`,list=S.cfg.igPosts||(S.cfg.igPosts=[]);
