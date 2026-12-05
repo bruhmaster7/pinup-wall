@@ -205,6 +205,7 @@ body.dragging::after{content:"Drop sheets to pin a project";position:fixed;inset
 .sh-row{display:grid;grid-template-columns:72px minmax(0,1fr) 150px 70px 70px 44px;gap:8px;align-items:center;padding:10px;background:var(--field);border-radius:14px}
 .sh-row img{width:72px;height:54px;object-fit:cover;background:var(--wall);border-radius:8px}
 .sh-row .i{background:var(--card)}
+#pwmap .leaflet-tile-pane{filter:grayscale(1) contrast(.9) brightness(.95)}[data-pw="dark"] #pwmap .leaflet-tile-pane,html:not([data-pw="light"]) #pwmap .leaflet-tile-pane{filter:grayscale(1) invert(1) contrast(.85) brightness(.85)}@media(prefers-color-scheme:light){html:not([data-pw]) #pwmap .leaflet-tile-pane{filter:grayscale(1) contrast(.9) brightness(.95)}}
 .mapbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:center;margin:0 0 12px}.mksw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
 .leaflet-popup-content{font-family:'Space Grotesk',sans-serif}
 .btn.xm{background:none;border-color:transparent;color:var(--mute);font-family:'Space Mono',monospace;font-size:12px}
@@ -1239,7 +1240,8 @@ function vMap(){return `<div class="head" style="margin-bottom:12px"><div class=
 async function bindMap(){const el=$("#pwmap");if(!el)return;let L;try{[L,mapData]=await Promise.all([loadMapLib(),mapData||fetch("data/map.json",{cache:"no-cache"}).then(r=>r.ok?r.json():null).catch(()=>null)])}catch(e){el.innerHTML=`<p class="mono mute" style="padding:24px">The map couldn't load. Check your connection.</p>`;return}
   if(!$("#pwmap"))return;el.innerHTML="";if(mapObj){mapObj.remove();mapObj=null}
   const m=mapObj=L.map(el,{worldCopyJump:true,zoomControl:true}).setView([30,10],2);
-  L.tileLayer("https://{s}.basemaps.cartocdn.com/"+(document.documentElement.getAttribute("data-pw")==="light"?"light_all":"dark_all")+"/{z}/{x}/{y}{r}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors © CARTO"}).addTo(m);
+  // OpenStreetMap's own tiles (free, with credit); muted and darkened by CSS to sit with the site.
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'}).addTo(m);
   const cl=L.markerClusterGroup({showCoverageOnHover:false,maxClusterRadius:48,chunkedLoading:true});m.addLayer(cl);
   const draw=()=>{cl.clearLayers();if(!mapData||!mapData.w){$("#mapInfo").textContent="Pins appear as buildings are matched to Wikidata. It runs with every build, so check back soon.";return}
     const ms=[];for(const p of mapData.w){if(!mapOn[p[3]]||(mapFrom>1000&&(!p[2]||p[2]<mapFrom)))continue;
