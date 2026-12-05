@@ -198,6 +198,7 @@ body.dragging::after{content:"Drop sheets to pin a project";position:fixed;inset
 .sh-row{display:grid;grid-template-columns:72px minmax(0,1fr) 150px 70px 70px 44px;gap:8px;align-items:center;padding:10px;background:var(--field);border-radius:14px}
 .sh-row img{width:72px;height:54px;object-fit:cover;background:var(--wall);border-radius:8px}
 .sh-row .i{background:var(--card)}
+.btn.xm{background:none;border-color:transparent;color:var(--mute);font-family:'Space Mono',monospace;font-size:12px}
 .sh-row .mv{min-width:44px;min-height:36px;padding:0 10px}.sh-row .mv[disabled]{opacity:.35;cursor:default}
 .pv{margin-top:18px;display:grid;gap:10px}
 .pvbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between}
@@ -927,7 +928,7 @@ function draw(){
   app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
   app.querySelectorAll("[data-xsrc]").forEach(b=>b.onclick=()=>{S.q="";$("#q").value="";S.lim=60;go({v:b.dataset.xsrc})});
-  app.querySelectorAll("[data-xmore]").forEach(b=>b.onclick=()=>{S.lim=(S.lim||60)+60;if(window.pwLive&&pwLive.more)pwLive.more(S.view.v);render()});
+  bindMore();
   resolveNames();
 }
 async function ensureProfile(){if(!S.uid||S.canWrite===false||!S.db)return false;if(S.profiles.has(S.uid))return true;
@@ -1169,6 +1170,17 @@ function photoProjects(){const out=[];for(const a of S.precArch.values())if(a.ph
 function vPhotoSets(){const ps=photoProjects(),lim=S.lim||60;if(ps.length<lim&&window.pwLive&&pwLive.small&&!vPhotoSets.busy){vPhotoSets.busy=1;pwLive.small().then(()=>{vPhotoSets.busy=0;if(S.view.v==="photosets"&&photoProjects().length>ps.length)render()}).catch(()=>vPhotoSets.busy=0)}
   return `<div class="head"><div class="mono mute">[ Precedents · Photo sets ]</div><h1 class="doto">Photo sets</h1><p class="lede">Buildings documented in photographs only, from the open archives. Tagged <span class="tag">PHOTO SET</span> to keep them apart from the drawing walls; when a building also has drawings, its photos join that wall instead.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="precedents">Back to precedents</button></div></div>
   ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div><p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:`<div class="empty">${S.precArch.size?"No photo sets yet. They arrive as the builder reads the archives.":"Loading photo sets…"}</div>`}`}
+// Endless scroll: when the end of a list comes near, load the next 60 (and the next data page) by itself.
+// The old "Show more" button stays as the trigger (and as a fallback a keyboard user can press).
+let xmIO=null,xmEnd="";
+function bindMore(){if(xmIO){xmIO.disconnect();xmIO=null}const b=app.querySelector("[data-xmore]");if(!b)return;const box=b.closest("p,div")||b;
+  if(xmEnd===S.view.v+"|"+(S.lim||60)){box.style.display="none";return}
+  b.textContent="Loading more…";b.classList.add("xm");let busy=false;
+  const more=async()=>{if(busy)return;busy=true;if(xmIO)xmIO.disconnect();const before=app.querySelectorAll(".card").length,y=scrollY;S.lim=(S.lim||60)+60;
+    try{if(window.pwLive&&pwLive.more)await pwLive.more(S.view.v)}catch(e){}
+    render();scrollTo({top:y});if(app.querySelectorAll(".card").length<=before){xmEnd=S.view.v+"|"+S.lim;const nb=app.querySelector("[data-xmore]");if(nb)(nb.closest("p,div")||nb).style.display="none"}};
+  b.onclick=more;
+  if("IntersectionObserver" in window){xmIO=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))more()},{rootMargin:"900px 0px"});xmIO.observe(b)}}
 function vSmall(){const ps=smallProjects(),lim=S.lim||60;if(ps.length<lim&&window.pwLive&&pwLive.small&&!vSmall.busy){vSmall.busy=1;pwLive.small().then(()=>{vSmall.busy=0;if(S.view.v==="small"&&smallProjects().length>ps.length)render()}).catch(()=>vSmall.busy=0)}
   return `<div class="head"><div class="mono mute">[ Precedents · Small sets ]</div><h1 class="doto">Small sets</h1><p class="lede">Buildings with only 1 to 4 drawings in the open archives: single plans, a lone section, an elevation or two. Kept apart from the main walls, and still found by search.</p><div style="display:flex;justify-content:center;margin-top:14px"><button class="btn" data-xsrc="precedents">Back to precedents</button></div></div>
   ${ps.length?`<div class="grid">${ps.slice(0,lim).map(p=>projCard(p)).join("")}</div>${ps.length>lim||(window.pwLive&&pwLive.more)?`<p style="text-align:center;margin-top:24px"><button class="btn" data-xmore="1">Show more</button></p>`:""}`:`<div class="empty">Loading small sets…</div>`}`}
