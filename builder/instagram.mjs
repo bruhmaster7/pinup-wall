@@ -16,7 +16,7 @@ const DROP = /\b(dm (me|us)|shop|sale|discount|giveaway|course|masterclass|hirin
 const DRAWN = new Set(["plan", "section", "elevation", "perspective", "axonometric", "siteplan", "detail", "sketch", "model"]);
 const ISSUE = "Instagram highlights to review";
 
-export async function igRun({ OUT, pull, log, tagger, T, UA, igHidden, igApproved }) {
+export async function igRun({ OUT, pull, log, tagger, T, UA, igHidden, igApproved, igBlocked }) {
   await fs.mkdir(OUT + "/ig", { recursive: true });
   const prev = (await pull("data/ig/posts.json")) || { posts: [] };
   const st = (await pull("data/ig/state.json")) || { seen: {}, hid: {} };
@@ -28,7 +28,9 @@ export async function igRun({ OUT, pull, log, tagger, T, UA, igHidden, igApprove
   // Careful by default: posts from repost/business accounts, very frequent posters and posts with no account name
   // are held for review (data/ig/held.json) until approved on the admin page, account by account.
   const hidden = new Set(igHidden || []), ok = new Set(igApproved || []);
-  posts = posts.filter(p => p && p.permalink && !hidden.has(p.permalink));
+  // Accounts the admin turned away are left out entirely.
+  const blocked = new Set(igBlocked || []);
+  posts = posts.filter(p => p && p.permalink && !hidden.has(p.permalink) && !blocked.has(p.by || "__noname__"));
   const isOk = p => !p.hold || ok.has(p.by || "__noname__") || ok.has(p.permalink);
   const held = posts.filter(p => !isOk(p)); posts = posts.filter(isOk);
   { const by = new Map(); for (const p of held) { const k = p.by || "__noname__"; const o = by.get(k) || { by: k, reason: p.hold, count: 0, samples: [] }; o.count++; if (o.samples.length < 3) o.samples.push(p.permalink); by.set(k, o); }

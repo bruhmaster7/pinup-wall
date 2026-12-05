@@ -31,7 +31,9 @@ const ART_MS = (+(process.env.ART_MIN ?? 35)) * 60e3;  // reading Wikipedia/Wiki
 const UA = "pinup-wall-builder/1.0 (https://pinup-wall.pages.dev; architecture pin-up site)";
 const t0 = Date.now();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const log = (...a) => console.log(`[${((Date.now() - t0) / 60e3).toFixed(1)}m]`, ...a);
+// The log also goes to data/build.json, so the admin page can show the latest run's summary.
+const LOGS = [];
+const log = (...a) => { const l = `[${((Date.now() - t0) / 60e3).toFixed(1)}m] ` + a.join(" "); console.log(l); LOGS.push(l); if (LOGS.length > 400) LOGS.splice(0, LOGS.length - 400); };
 
 // Polite fetch: identifies itself, backs off on rate limits and on Wikimedia's maxlag signal.
 async function get(u, o = {}) {
@@ -127,6 +129,7 @@ let surveyEntries = [], archEntries = [];
 const wallTags = (g, w, cover) => { const out = new Set(tagsFor(g.k, w.g, cover) || []), a = ART.get(g.k + "|" + w.g);
   if (a && a.t) for (const t of a.t) out.add(t);
   try { for (const t of baseTags(g.k, g.title, w)) out.add(t); } catch (e) {}
+  const ed = (CFG.tagEdits || {})[g.k + "|" + w.g]; if (ed) { for (const t of ed.remove || []) out.delete(t); for (const t of ed.add || []) out.add(String(t).toLowerCase()); }
   const t = [...out].slice(0, 30); return t.length ? t : undefined; };
 async function writeTags() {
   await fs.mkdir(OUT + "/articles", { recursive: true });
@@ -149,6 +152,7 @@ async function writeTags() {
   }
   await fs.writeFile(`${OUT}/tags/words.json`, JSON.stringify({ words: WORDS, tags: [...by.keys()] }));
   await fs.writeFile(`${OUT}/tags/fail.json`, JSON.stringify(Object.fromEntries(FAIL)));
+  await fs.writeFile(`${OUT}/build.json`, JSON.stringify({ at: Date.now(), started: t0, run: process.env.GITHUB_RUN_ID || "", lines: LOGS.slice(-200) }));
   const { TAGV, MODEL } = await import("./tagger.mjs");
   await fs.writeFile(`${OUT}/tags/meta.json`, JSON.stringify({ shards, images: TAGS.size, current: [...TAGS.values()].filter(v => String(v).split("|")[2] === TAGV).length, failed: [...FAIL.values()].filter(n => n >= 2).length, v: TAGV, model: MODEL }));
 }
@@ -323,18 +327,24 @@ async function writeSurvey() {
   await fs.writeFile(`${OUT}/dedupe.json`, JSON.stringify(rep));
   if (rep.sheets || rep.walls || rep.merged.length) log(`Duplicates: ${rep.sheets} repeated images removed, ${rep.merged.length} walls merged, ${rep.walls} walls too small after that.`); }
 // Write collections (as architect-style docs) and the paged collection list.
+// Admin edits: merge walls ("collection|wall" -> "collection|wall"), rename walls, add or remove tags.
+for (const [from, to] of Object.entries(CFG.merges || {})) { const [fk, fg] = from.split("|"), [tk, tg] = String(to).split("|"), F = groups.get(fk), T2 = groups.get(tk);
+  if (!F || !T2 || from === to) continue; const fw = F.walls.find(w => w.g === fg), tw = T2.walls.find(w => w.g === tg); if (!fw || !tw) continue;
+  const seen = new Set(tw.sheets.map(x => x.src)); for (const x of fw.sheets) if (!seen.has(x.src) && tw.sheets.length < 30) { tw.sheets.push(x); seen.add(x.src); }
+  F.walls = F.walls.filter(w => w !== fw); }
+const RN = CFG.renames || {};
 const all = [...groups.values()].filter(g => g.walls.length);
 const bundles = new Map();
 for (const g of all) {
   // Stored once, as walls; the site turns them into sheets when a collection is opened.
-  const doc = { title: g.title, year: "", blurb: g.blurb, b: g.b, walls: g.walls, dn: g.walls.reduce((t, w) => t + w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, 0) };
+  const doc = { title: g.title, year: "", blurb: g.blurb, b: g.b, walls: g.walls.map(w => RN[g.k + "|" + w.g] ? { ...w, g: RN[g.k + "|" + w.g] } : w), dn: g.walls.reduce((t, w) => t + w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length, 0) };
   const b = packOf(g.k); if (!bundles.has(b)) bundles.set(b, {}); bundles.get(b)[g.k] = doc;
 }
 await fs.mkdir(`${OUT}/as`, { recursive: true });
 for (const f of await fs.readdir(OUT + "/a")) if (f.startsWith("s-")) await fs.unlink(`${OUT}/a/${f}`).catch(() => {});
 for (const [b, docs] of bundles) await fs.writeFile(`${OUT}/as/${b}.json`, JSON.stringify(docs));
 const entries = all.map(g => ({ k: g.k, n: g.title, y: "", d: g.blurb, b: g.b || Date.now(), dn: g.walls.reduce((t, w) => t + w.sheets.length, 0),
-  w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; const nd = w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length; return { g: w.g, n: nd, p: w.sheets.length - nd, t: wallTags(g, w, c.src), c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
+  w: g.walls.map(w => { const c = w.sheets.find(x => /^(Drawing|Model)/.test(x.s)) || w.sheets[0]; const nd = w.sheets.filter(x => /^(Drawing|Model)/.test(x.s)).length; return { g: RN[g.k + "|" + w.g] || w.g, ...(RN[g.k + "|" + w.g] ? { o: w.g } : {}), n: nd, p: w.sheets.length - nd, t: wallTags(g, w, c.src), c: { src: c.src, full: c.full, w: c.w, h: c.h, s: c.s, credit: c.credit } }; }) }));
 surveyEntries = entries;
 // Main collections first (the site reads pages in order), small sets after.
 const rank = k => k.startsWith("s-photo-") ? 2 : k.startsWith("s-small-") ? 1 : 0;
@@ -357,7 +367,7 @@ const getTagger = () => tagP || (tagP = (async () => { const T = await import("@
 
 // Instagram highlights: student posts found under architecture hashtags, reviewed in a GitHub issue, shown as embeds.
 if (on("instagram")) try { const { igRun } = await import("./instagram.mjs"); let tg = {}; if (process.env.IG_ACCESS_TOKEN) { try { tg = await getTagger(); } catch (e) {} }
-  await igRun({ OUT, pull, log, UA, T: tg.T, tagger: tg.tagger, igHidden: CFG.igHidden, igApproved: CFG.igApproved }); } catch (e) { log("Instagram step failed: " + e.message); }
+  await igRun({ OUT, pull, log, UA, T: tg.T, tagger: tg.tagger, igHidden: CFG.igHidden, igApproved: CFG.igApproved, igBlocked: CFG.igBlocked }); } catch (e) { log("Instagram step failed: " + e.message); }
 
 // 4. Image tags: look at the images themselves (CLIP), covers of every wall first, then up to 4 sheets a wall.
 if (TAG_MS > 0) {
