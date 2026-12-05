@@ -119,9 +119,10 @@ export async function articleTags(getJSON, { name, place, lang }) {
     for (const [tag, re] of PERIOD) if (re.test(lead)) tags.add(tag);
     const h = textTags(lead); for (const g of ["style", "material", "element"]) for (const id of (h[g] || []).slice(0, 4)) tags.add(id);
     let en = "";
-    if (qid) { const w = await wikidataTags(getJSON, qid); for (const t of w.tags) tags.add(t); en = w.name; }
+    let ll = null, yr = 0;
+    if (qid) { const w = await wikidataTags(getJSON, qid); for (const t of w.tags) tags.add(t); en = w.name; ll = w.ll; yr = w.y; }
     if (tags.size < 2) continue;
-    return { tags: [...tags].slice(0, 20), url: `https://${L}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`, qid: qid || "", name: en };
+    return { tags: [...tags].slice(0, 20), url: `https://${L}.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`, qid: qid || "", name: en, ll, y: yr };
   }
   return null;
 }
@@ -138,7 +139,8 @@ async function wikidataTags(getJSON, qid) {
     for (const id of want) { const l = L[id] && L[id].labels && L[id].labels.en && L[id].labels.en.value; if (l && l.length < 60 && !/^Q\d+$/.test(l)) out.push(norm(l)); } }
   const t = ((c.P571 || c.P1619 || [])[0] || {}).mainsnak, y = t && t.datavalue && String(t.datavalue.value.time || "").match(/^[+]?0*(\d{3,4})-/);
   if (y) out.push(...century(y[1]));
-  return { tags: out, name: name.length < 100 ? name : "" };
+  const co = ((c.P625 || [])[0] || {}).mainsnak, cv = co && co.datavalue && co.datavalue.value;
+  return { tags: out, name: name.length < 100 ? name : "", ll: cv && isFinite(cv.latitude) ? [+cv.latitude.toFixed(4), +cv.longitude.toFixed(4)] : null, y: y ? +y[1] : 0 };
 }
 
 const CONTROLLED = new Set([...TYPES, ...STRUCT, ...PERIOD].map(x => x[0]).concat(["photo set", "small set", "drawing set", "photograph", "measured survey"]));

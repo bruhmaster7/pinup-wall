@@ -362,6 +362,12 @@ const rank = k => k.startsWith("s-photo-") ? 2 : k.startsWith("s-small-") ? 1 : 
 entries.sort((a, b) => (rank(a.k) - rank(b.k)) || b.w.length - a.w.length);
 const PAGE = 12; let pages = 0;
 for (let i = 0; i < entries.length; i += PAGE) await fs.writeFile(`${S_DIR}/${pages++}.json`, JSON.stringify({ arch: entries.slice(i, i + PAGE), hero: {} }));
+// The map: every wall whose building has coordinates, with its year, kind, collection and data page (so a pin can open it).
+{ const ks = [], ki = new Map(), pts = [], byKey = new Map(all.map(g => [g.k, g]));
+  entries.forEach((e, i) => { const g = byKey.get(e.k); if (!g) return; const page = Math.floor(i / PAGE), kind = e.k.startsWith("s-photo-") ? 2 : e.k.startsWith("s-small-") ? 1 : 0;
+    g.walls.forEach((w, j) => { const a = ART.get(g.k + "|" + w.g); if (!a || !a.c) return; if (!ki.has(e.k)) { ki.set(e.k, ks.length); ks.push(e.k); }
+      pts.push([a.c[0], a.c[1], a.y || 0, kind, ki.get(e.k), page, e.w[j] ? e.w[j].g : w.g]); }); });
+  await fs.writeFile(`${OUT}/map.json`, JSON.stringify({ at: Date.now(), k: ks, w: pts })); if (pts.length) log(`Map: ${pts.length} walls with coordinates.`); }
 meta.pages = pages; meta.groups = all.map(g => g.k); meta.walls = all.reduce((t, g) => t + g.walls.length, 0);
 meta.small = all.filter(g => g.k.startsWith("s-small-")).reduce((t, g) => t + g.walls.length, 0);
 meta.photo = all.filter(g => g.k.startsWith("s-photo-")).reduce((t, g) => t + g.walls.length, 0);
@@ -461,7 +467,7 @@ if (ART_MS > 0 && on("articles")) {
   let found = 0, none = 0;
   await Promise.all([0, 1, 2, 3].map(async () => { while (todo.length && Date.now() - tA < ART_MS) { const [g, w, key] = todo.shift();
     try { const r = await articleTags(get, { name: String(w.g).split(/,\s*/)[0].slice(0, 80), place: w.place || String(w.g).split(/,\s*/).slice(1).join(", "), lang: langOf(g.k) });
-      if (r) { ART.set(key, { t: r.tags, u: r.url, q: r.qid, n: r.name || "", at: Date.now() }); found++; } else { ART.set(key, { t: [], at: Date.now() }); none++; }
+      if (r) { ART.set(key, { t: r.tags, u: r.url, q: r.qid, n: r.name || "", ...(r.ll ? { c: r.ll } : {}), ...(r.y ? { y: r.y } : {}), at: Date.now() }); found++; } else { ART.set(key, { t: [], at: Date.now() }); none++; }
       if ((found + none) % 500 === 0) { log(`Articles: ${found} found, ${none} without an article so far…`); maybeDeploy(); }
     } catch (e) {} } }));
   log(`Articles: ${found} walls tagged from an article, ${none} with none; ${todo.length} left for later runs.`);
