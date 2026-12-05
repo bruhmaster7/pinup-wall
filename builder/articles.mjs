@@ -94,7 +94,52 @@ export function baseTags(k, title, w) {
   for (const x of (w.sheets || []).slice(0, 20)) { const h = textTags(x.s); if (h.type) out.add(h.type); if (/^Photo/.test(x.s || "")) out.add("photograph"); }
   const h = textTags(w.g); for (const g of ["style", "material", "element"]) for (const id of h[g] || []) out.add(id);
   for (const [tag, re] of TYPES) if (re.test(w.g)) { out.add(tag); break; }
-  return [...out];
+  // German, Dutch and Swedish compounds name the type at the end of the word: Abteikirche, Hauptbahnhof, Stadsbibliotek.
+  for (const wd of norm(w.g).split(/[^a-z]+/)) for (const [re, tag] of COMPOUND) if (wd.length >= 4 && re.test(wd)) out.add(tag);
+  // Every sheet's caption, not just the wall's name: what the drawings show and what they show it in.
+  const seen = new Map(); for (const x of (w.sheets || []).slice(0, 30)) { const h2 = textTags(`${x.s || ""} ${x.name || ""}`); for (const g of ["style", "material", "element"]) for (const id of h2[g] || []) seen.set(id, (seen.get(id) || 0) + 1); }
+  for (const [id] of [...seen].sort((a, b) => b[1] - a[1]).slice(0, 6)) out.add(id);
+  // Who drew or designed it: the most frequent author in the credits (not the archive, not "unknown").
+  const au = new Map(); for (const x of w.sheets || []) { const a = String((x.credit || {}).author || "").replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").trim();
+    if (a && a.length > 3 && a.length < 48 && !/^(unknown|unbekannt|n\.?\s?n\.?|anonym|okänd|onbekend|not provided|historic american|library of congress|u\.s\.|national park|archite[ck]tur|museum|archiv|stadt|amt|bureau|office)/i.test(a) && !/\d{3}|https?:|\b(and|und|&)\b.*\b(and|und|&)\b/i.test(a)) au.set(a, (au.get(a) || 0) + 1); }
+  for (const [a] of [...au].sort((x, y) => y[1] - x[1]).slice(0, 2)) out.add(norm(a));
+  // Size of the set and how it was drawn
+  const nd = (w.sheets || []).filter(x => /^(Drawing|Model)/.test(x.s || "")).length;
+  if (nd >= 20) out.add("large set"); if (nd === 1) out.add("single sheet");
+  return [...normTags(out)];
+}
+const COMPOUND = [[/kirche$|kerk$|kyrka$/, "church"], [/kapelle$|kapel$|kapell$/, "chapel"], [/rathaus$|stadhuis$|radhus$/, "town hall"], [/bahnhof$|station$|stationen$/, "station"], [/schule$|school$|skola$|gymnasium$/, "school"],
+  [/schloss$|slott$|palais$/, "palace"], [/burg$/, "castle"], [/brucke$|brug$|bron$/, "bridge"], [/turm$|toren$|tornet$/, "tower"], [/kloster$|klooster$|abtei$/, "monastery"], [/bibliothek$|bibliotheek$|bibliotek$/, "library"],
+  [/museum$|museet$/, "museum"], [/theater$|teatern$|schauspielhaus$/, "theatre"], [/krankenhaus$|spital$|sjukhus$|ziekenhuis$/, "hospital"], [/fabrik$|fabriek$/, "factory"], [/speicher$|lagerhaus$|pakhuis$/, "warehouse"],
+  [/markthalle$|saluhall$/, "market"], [/gericht$|gerechtsgebouw$|tingshus$/, "courthouse"], [/gefangnis$|gevangenis$|fangelse$/, "prison"], [/villa$/, "villa"],
+  [/wohnhaus$|landhaus$|bauernhaus$|herrenhaus$|woonhuis$|gard$|gården$/, "house"], [/denkmal$|monument$/, "monument"], [/friedhof$|kyrkogard$/, "cemetery"], [/dom$|kathedrale$|domkyrka$/, "cathedral"]];
+// One word for one idea: archive languages and near-synonyms folded into the English tag the search uses.
+const SYN = { kirche: "church", kerk: "church", kyrka: "church", eglise: "church", église: "church", chiesa: "church", iglesia: "church", rathaus: "town hall", stadhuis: "town hall", radhus: "town hall", "city hall": "town hall",
+  bahnhof: "station", "railway station": "station", "train station": "station", schule: "school", skola: "school", school: "school", schloss: "palace", slott: "palace", palais: "palace", palazzo: "palace", burg: "castle",
+  wohnhaus: "house", "dwelling": "house", "residence": "house", villa: "villa", krankenhaus: "hospital", sjukhus: "hospital", museum: "museum", bibliothek: "library", theater: "theatre", "theater building": "theatre",
+  brucke: "bridge", brücke: "bridge", bro: "bridge", turm: "tower", fabrik: "factory", lagerhaus: "warehouse", kloster: "monastery", abbey: "monastery", "abtei": "monastery", dom: "cathedral", "münster": "cathedral",
+  photo: "photograph", foto: "photograph", photography: "photograph", grundriss: "plan", "floor plan": "plan", plattegrond: "plan", ritning: "drawing", ansicht: "elevation", fassade: "elevation", facade: "elevation", schnitt: "section", "cross section": "section", querschnitt: "section", "längsschnitt": "section",
+  backstein: "brick", ziegel: "brick", "tegel": "brick", holz: "timber", wood: "timber", trä: "timber", stein: "stone", sten: "stone", beton: "concrete", "reinforced concrete": "concrete", stahl: "steel", iron: "iron", eisen: "iron", glas: "glass",
+  gotik: "gothic", "gothic revival": "gothic revival", "neo-gothic": "gothic revival", neugotik: "gothic revival", barock: "baroque", renaissance: "renaissance", klassizismus: "neoclassical", "neoclassicism": "neoclassical", "jugendstil": "art nouveau", "modernism": "modernist", "modern architecture": "modernist", funktionalism: "modernist", "brutalism": "brutalist" };
+const DROP = /^(architecture|building|structure|image|picture|file|drawing set|wikimedia commons|commons|page|item|object|other|unknown|none|various|misc)$/;
+export function normTags(tags) { const out = new Set();
+  for (let t of tags) { t = norm(String(t)).replace(/\s+/g, " ").trim(); if (!t || t.length < 2 || t.length > 48 || DROP.test(t)) continue; out.add(SYN[t] || t); }
+  if (out.has("photograph") && out.has("photo set")) out.delete("photograph"); return out; }
+
+// No Wikipedia article: try Wikidata's own search, which knows many listed buildings that have no article
+// (most HABS sites are in it through the US National Register). Accepted only when the name matches closely and the
+// item is a building or structure somewhere plausible.
+export async function wikidataSearch(getJSON, { name, place, lang }) {
+  const want = words(name); if (want.length < 2) return null; const city = norm(String(place || "").split(/,\s*/)[0] || "");
+  for (const L of [...new Set([lang || "en", "en"])]) {
+    const r = await getJSON("https://www.wikidata.org/w/api.php?" + new URLSearchParams({ action: "wbsearchentities", search: name, language: L, uselang: L, type: "item", limit: "5", format: "json", origin: "*" }));
+    for (const h of (r && r.search) || []) { const got = words(h.label || ""), ov = want.filter(x => got.includes(x)).length / Math.max(want.length, got.length);
+      const d = norm(h.description || ""); if (ov < 0.7) continue;
+      if (/\b(painting|person|human|film|album|song|family name|given name|ship|book|novel|species|disambiguation|scholarly article|band|company|politician)\b/.test(d)) continue;
+      if (city && city.length > 2 && d && !d.includes(city) && !/building|house|church|bridge|station|hall|school|tower|mill|farm|castle|palace|structure|monument|museum|theatre|theater|chapel|barn|lighthouse|hotel|bank|factory|library|courthouse|register/.test(d)) continue;
+      const w = await wikidataTags(getJSON, h.id); if (!w.tags.length && !w.ll) continue;
+      return { tags: w.tags, url: "https://www.wikidata.org/wiki/" + h.id, qid: h.id, name: w.name, ll: w.ll, y: w.y, al: w.al, ty: w.ty, pl: w.pl, cat: w.cat }; } }
+  return null;
 }
 
 // Find the article. Returns { tags, url } or null.

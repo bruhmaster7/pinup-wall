@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import { execFile } from "node:child_process";
 const require = createRequire(import.meta.url);
 const PWEngine = require("./engine.js");
-const { articleTags, baseTags, langOf, indexable, wikidataTags } = await import("./articles.mjs");
+const { articleTags, baseTags, langOf, indexable, wikidataTags, wikidataSearch, normTags } = await import("./articles.mjs");
 
 const SITE = process.env.SITE_URL || "https://pinup-wall.pages.dev";
 const OUT = "site/data";
@@ -27,7 +27,7 @@ const MAX_MS = (+process.env.MAX_MIN || 300) * 60e3;
 const SURVEY_MS = (+process.env.SURVEY_MIN || 150) * 60e3;
 // Image tagging (CLIP) gets this long each run, after the survey collections.
 const TAG_MS = (+(process.env.TAG_MIN ?? 75)) * 60e3;
-const ART_MS = (+(process.env.ART_MIN ?? 35)) * 60e3;  // reading Wikipedia/Wikidata articles for wall tags
+const ART_MS = (+(process.env.ART_MIN ?? 50)) * 60e3;  // reading Wikipedia/Wikidata articles for wall tags
 const UA = "pinup-wall-builder/1.0 (https://pinup-wall.pages.dev; architecture pin-up site)";
 const t0 = Date.now();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -134,7 +134,7 @@ const wallTags = (g, w, cover) => { const out = new Set(tagsFor(g.k, w.g, cover)
   if (a && a.t) for (const t of a.t) out.add(t);
   try { for (const t of baseTags(g.k, g.title, w)) out.add(t); } catch (e) {}
   const ed = (CFG.tagEdits || {})[g.k + "|" + w.g]; if (ed) { for (const t of ed.remove || []) out.delete(t); for (const t of ed.add || []) out.add(String(t).toLowerCase()); }
-  const t = [...out].slice(0, 30); return t.length ? t : undefined; };
+  const t = [...normTags(out)].slice(0, 30); return t.length ? t : undefined; };
 async function writeTags() {
   await fs.mkdir(OUT + "/articles", { recursive: true });
   const ab = [...Array(ARTB)].map(() => ({})); for (const [k, v] of ART) ab[packOf(k) % ARTB][k] = v;
@@ -550,7 +550,9 @@ if (TAG_MS > 0) {
 if (ART_MS > 0 && on("articles")) {
   const tA = Date.now(), rank = k => k.startsWith("s-photo-") ? 2 : k.startsWith("s-small-") ? 1 : 0, todo = [];
   for (const g of [...groups.values()].sort((a, b) => rank(a.k) - rank(b.k))) for (const w of g.walls) { const key = g.k + "|" + w.g, a = ART.get(key);
-    if (!a || (!a.u && Date.now() - (a.at || 0) > 30 * 864e5)) todo.push([g, w, key]); }
+    if (!a || (!a.u && (!a.wd || Date.now() - (a.at || 0) > 30 * 864e5))) todo.push([g, w, key]); }
+  // Never looked up first, then walls whose Wikipedia search failed before Wikidata's own search was tried.
+  todo.sort((x, y) => !!ART.get(x[2]) - !!ART.get(y[2]));
   // Walls looked up before names, building types and plan images were kept: refresh those from Wikidata alone (cheap).
   const refresh = [...ART.entries()].filter(([, a]) => a.q && a.v !== 2).map(([k]) => k);
   if (refresh.length) { let n = 0; await Promise.all([0, 1, 2, 3].map(async () => { while (refresh.length && Date.now() - tA < ART_MS / 2) { const key = refresh.shift(), a = ART.get(key);
@@ -558,12 +560,15 @@ if (ART_MS > 0 && on("articles")) {
     log(`Articles: ${n} walls refreshed with Wikidata names, types and plan images; ${refresh.length} left.`); }
   log(`Articles: ${todo.length} walls to look up.`);
   let found = 0, none = 0;
-  await Promise.all([0, 1, 2, 3].map(async () => { while (todo.length && Date.now() - tA < ART_MS) { const [g, w, key] = todo.shift();
-    try { const r = await articleTags(get, { name: String(w.g).split(/,\s*/)[0].slice(0, 80), place: w.place || String(w.g).split(/,\s*/).slice(1).join(", "), lang: langOf(g.k) });
-      if (r) { ART.set(key, { t: r.tags, u: r.url, q: r.qid, n: r.name || "", ...(r.ll ? { c: r.ll } : {}), ...(r.y ? { y: r.y } : {}), ...xtra(r), v: 2, at: Date.now() }); found++; } else { ART.set(key, { t: [], at: Date.now() }); none++; }
+  let viaWd = 0;
+  await Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map(async () => { while (todo.length && Date.now() - tA < ART_MS) { const [g, w, key] = todo.shift();
+    try { const q = { name: String(w.g).split(/,\s*/)[0].slice(0, 80), place: w.place || String(w.g).split(/,\s*/).slice(1).join(", "), lang: langOf(g.k) }, old = ART.get(key);
+      let r = old && old.at && !old.u && !old.wd ? null : await articleTags(get, q);
+      if (!r) { r = await wikidataSearch(get, q); if (r) viaWd++; }
+      if (r) { ART.set(key, { t: r.tags, u: r.url, q: r.qid, n: r.name || "", ...(r.ll ? { c: r.ll } : {}), ...(r.y ? { y: r.y } : {}), ...xtra(r), v: 2, wd: 1, at: Date.now() }); found++; } else { ART.set(key, { t: [], wd: 1, at: Date.now() }); none++; }
       if ((found + none) % 500 === 0) { log(`Articles: ${found} found, ${none} without an article so far…`); maybeDeploy(); }
     } catch (e) {} } }));
-  log(`Articles: ${found} walls tagged from an article, ${none} with none; ${todo.length} left for later runs.`);
+  log(`Articles: ${found} walls tagged from an article or Wikidata (${viaWd} through Wikidata search), ${none} with none; ${todo.length} left for later runs.`);
   await writeSurvey();
 }
 

@@ -211,7 +211,7 @@ body.dragging::after{content:"Drop sheets to pin a project";position:fixed;inset
 .lrow{display:flex;gap:14px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x mandatory}.lcard{flex:0 0 220px;scroll-snap-align:start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:0;overflow:hidden;cursor:pointer;text-align:left;color:inherit;font:inherit}
 .lcard img{width:100%;height:150px;object-fit:contain;background:#f4f2ea;display:block}.lcard>span{display:grid;gap:2px;padding:10px 12px;font-size:14px}.lcard .mono{font-size:11px}
 .lcard .mosaic{display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:0;background:#f4f2ea}.lcard .mosaic img{height:74px}.lcard2{padding:0;cursor:pointer;color:inherit;font:inherit;border:1px solid var(--line)}
-.likes{margin-top:36px}
+.likes{margin-top:36px}.tagrow{display:flex;flex-wrap:wrap;gap:8px;margin:24px 0 0}.tagchip{border:1px solid var(--line);background:var(--card);color:inherit;border-radius:999px;padding:6px 14px;font:13px 'Space Grotesk',sans-serif;cursor:pointer}.tagchip:hover{border-color:var(--red,#E0261B);color:var(--red,#E0261B)}
 .vmodal{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}.vpanel{background:var(--bg);color:var(--ink);border-radius:20px;max-width:1100px;width:100%;max-height:94vh;overflow:auto;padding:20px}
 .vhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}.vbody{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(260px,1fr);gap:22px;align-items:start}
 .vstage{position:relative;background:var(--wall);border-radius:14px;display:grid;place-items:center;min-height:300px;padding:10px}.vstage canvas{max-width:100%;max-height:70vh;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.15)}
@@ -661,7 +661,7 @@ const lget=k=>{try{const v=JSON.parse(localStorage.getItem(k)||"null");if(v&&Dat
 const lset=(k,d)=>{for(let i=0;i<2;i++){try{localStorage.setItem(k,JSON.stringify({t:Date.now(),d}));return}catch(e){try{Object.keys(localStorage).filter(x=>x.startsWith(DET)).slice(0,40).forEach(x=>localStorage.removeItem(x))}catch(_){}}}};
 const pre=async p=>{try{const r=await fetch(p,{cache:"no-cache"});if(r.ok)return await r.json()}catch(e){}return null};
 
-const PW={like:{},ok:null,stat:{},idx:{},det:{},busyK:new Set(),done:new Set(),k2q:{},built:new Set(),pre:false,t:0};
+const PW={wt:{},like:{},ok:null,stat:{},idx:{},det:{},busyK:new Set(),done:new Set(),k2q:{},built:new Set(),pre:false,t:0};
 window.pwLive={open:k=>openArch(k),busy:k=>PW.busyK.has(k)};
 const emit=()=>{if(!PW.ok)return;clearTimeout(PW.t);PW.t=setTimeout(()=>{const all={};
     const add=(id,d)=>{const o=all[id]||(all[id]={sheets:[]});if(d.title&&!o.title){o.title=d.title;o.year=d.year||"";o.blurb=d.blurb||""}if(d.dn!=null)o.dn=Math.max(o.dn||0,d.dn);const seen=new Set(o.sheets.map(x=>(x.credit||{}).source));for(const s of d.sheets||[])if(!seen.has((s.credit||{}).source)){o.sheets.push(s);seen.add((s.credit||{}).source)}};
@@ -671,7 +671,7 @@ const blurb=d=>d?d.charAt(0).toUpperCase()+d.slice(1)+".":"";
 function apply(o){for(const a of o.arch){const k=a.k||E.slug(a.n);PW.k2q[k]=a.q;if(a.b)PW.built.add(k);const h=o.hero[a.q];
     // Built architects list every wall with its cover; the rest start with one card from their best-known building.
     // With a prebuilt index, only built walls with at least 5 drawings or models are listed.
-    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src&&(/^s-photo-/.test(k)?(w.p||0)>=1:(w.n||0)>=(/^s-small-/.test(k)?1:5))).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,n:w.n||0,p:w.p||0,...(w.t?{k:tagText(w.t)}:{})})):(!PW.pre&&h)?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
+    const sheets=Array.isArray(a.w)&&a.w.length?a.w.filter(w=>w&&w.c&&w.c.src&&(/^s-photo-/.test(k)?(w.p||0)>=1:(w.n||0)>=(/^s-small-/.test(k)?1:5))).map(w=>({src:w.c.src,full:w.c.full,t:w.g,g:w.g,s:w.c.s,w:w.c.w,h:w.c.h,credit:w.c.credit,n:w.n||0,p:w.p||0,...(w.t?(PW.wt[k+"|"+w.g]=w.t,{k:tagText(w.t)}):{})})):(!PW.pre&&h)?[{src:h.src,full:h.full,t:h.g||h.b,g:h.g||h.b,s:h.s||"Photograph",w:h.w,h:h.h,credit:h.credit}]:[];
     if(!sheets.length)continue;PW.idx[k]={title:a.n,year:a.y,blurb:blurb(a.d),...(a.dn!=null?{dn:a.dn}:{}),sheets}}
   emit()}
 
@@ -704,9 +704,9 @@ async function moreSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json"
 window.pwLive.more=v=>v==="instagram"?igMore():v==="small"||v==="photosets"?moreSmall():moreSurvey();window.pwLive.small=()=>moreSmall();
 // Deep link from a search-engine page (/w/<k>/<slug>): load that one collection so the hash can open its wall.
 window.pwLive.deep=async k=>{const d=await packed(k);if(!d||!Array.isArray(d.walls))return false;for(const w of d.walls)if(w.l)PW.like[k+"|"+w.g]=w.l;const isD=x=>/^(Drawing|Model)/.test(String(x.s||""));
-  const a={k,n:d.title||k,b:1,w:d.walls.filter(w=>w&&(w.sheets||[]).length).map(w=>{const sh=w.sheets,nd=sh.filter(isD).length;return {g:w.g,c:sh.find(isD)||sh[0],n:Math.max(nd,w.n||0),p:sh.length-nd,...(w.t?{t:w.t}:{})}})};
+  const a={k,n:d.title||k,b:1,w:d.walls.filter(w=>w&&(w.sheets||[]).length).map(w=>{const sh=w.sheets,nd=sh.filter(isD).length;return {g:w.g,c:sh.find(isD)||sh[0],n:Math.max(nd,w.n||0),p:sh.length-nd,...(w.t||PW.wt[k+"|"+w.g]?{t:w.t||PW.wt[k+"|"+w.g]}:{})}})};
   const save=PW.pre;PW.pre=true;apply({arch:[a],hero:{}});PW.pre=save;return true};
-window.pwLive.like=(k,g)=>PW.like[k+"|"+g]||null;window.pwLive.studies=()=>pre("data/studies.json");
+window.pwLive.like=(k,g)=>PW.like[k+"|"+g]||null;window.pwLive.tags=(k,g)=>PW.wt[k+"|"+g]||null;window.pwLive.studies=()=>pre("data/studies.json");
 window.pwLive.page=async i=>{if(!SV.meta)SV.meta=await pre("data/survey/meta.json");if(SV.got.has(i))return;SV.got.add(i);const p=await pre("data/survey/"+i+".json");if(p&&p.arch){const save=PW.pre;PW.pre=true;apply(p);PW.pre=save}};
 // Small sets sit in the last pages of the survey. Load one of them early (a different one each day) so the home strips can mix them in.
 async function sampleSmall(){if(!SV.meta)SV.meta=await pre("data/survey/meta.json");const n=SV.meta&&SV.meta.pages;if(!n||!(SV.meta.small>0))return;
@@ -989,6 +989,7 @@ function draw(){
   app.innerHTML=banner()+(EX&&v.v!=="feed"&&v.v!=="student"?exploreBar(v):"")+fn(v);syncHash();
   bind(v);
   app.querySelectorAll("[data-xsrc]").forEach(b=>b.onclick=()=>{S.q="";$("#q").value="";S.lim=60;go({v:b.dataset.xsrc})});
+  app.querySelectorAll("[data-tagq]").forEach(b=>b.onclick=()=>{const i=document.getElementById("q");if(!i)return;i.value=b.dataset.tagq;i.dispatchEvent(new Event("input",{bubbles:true}));scrollTo(0,0)});
   app.querySelectorAll("[data-like]").forEach(b=>b.onclick=()=>openFromMap(b.dataset.like,null,b.dataset.g));
   app.querySelectorAll("[data-study]").forEach(b=>b.onclick=()=>go({v:"study",id:b.dataset.study}));
   app.querySelectorAll("[data-dt]").forEach(b=>b.onclick=()=>{S.dt=b.dataset.dt||"";S.lim=60;render()});
@@ -1279,6 +1280,11 @@ async function openFromMap(k,page,name){toast("Opening…");try{if(page==null){i
   for(let i=0;i<40;i++){const a=archOf(uid);if(a&&a.projects&&a.projects.size){const id=a.projects.has(sl(name))?sl(name):[...a.projects.keys()].find(x=>x.startsWith(sl(name).slice(0,20)))||[...a.projects.keys()][0];go({v:"project",uid,id});return}await new Promise(r=>setTimeout(r,150))}
   toast("That wall isn't loaded yet. Try again in a moment.")}
 
+// Tag chips under a precedent wall's title: what it is, where, when, what it's made of, who drew it. Tap one to search it.
+const tagRow=v=>{if(!isPA(v.uid)||!window.pwLive||!pwLive.tags)return "";const p=findProject(v.uid,v.id);const t=p&&pwLive.tags(v.uid.slice(3),p.title);if(!t||!t.length)return "";
+  const hide=/^(drawing set|small set|photo set|measured survey)$/;const list=t.filter(x=>!hide.test(x)).slice(0,18);
+  return `<div class="tagrow" aria-label="Tags">${list.map(x=>`<button class="tagchip" data-tagq="${esc(x)}">${esc(x)}</button>`).join("")}</div>`};
+
 // Walls like this (from the builder): six walls sharing this one's rarest tags. Studies: approved sets of six.
 const likeRow=v=>{if(!isPA(v.uid)||!window.pwLive||!pwLive.like)return "";const p=findProject(v.uid,v.id);const l=p&&pwLive.like(v.uid.slice(3),p.title);if(!l||!l.length)return "";
   return `<section class="sec likes"><h2 class="doto">Walls like this</h2><div class="lrow">${l.map(([k,g,src,n])=>`<button class="lcard" data-like="${esc(k)}" data-g="${esc(g)}"><img ${SRC(src,330)} alt="" loading="lazy"><span><b>${esc(g)}</b><span class="mono mute">${n?n+" drawing"+(n===1?"":"s"):"photos"}</span></span></button>`).join("")}</div></section>`};
@@ -1459,7 +1465,7 @@ function vProject(v){
   <div class="wall" id="wall" aria-label="Pin-up wall"></div>
   <div class="wallbar"><span class="mono mute" id="wallHint">${(p.sheets||[]).length} ${arch?"works":"sheets"} at true relative size · click one to open it</span>
     <button class="btn mono" id="figBtn" aria-pressed="true" hidden>Figure</button>${S.uid&&S.canWrite!==false?`<button class="btn mono" data-act="editFig">Change figure</button>`:""}<button class="btn mono" id="arrBtn" aria-pressed="false">Rearrange</button><button class="btn mono" data-act="video">Make video</button><button class="btn mono" id="snapBtn" aria-pressed="true" hidden>Snap: on</button><button class="btn mono" id="resetBtn" hidden>Reset</button><button class="btn red mono" id="saveBtn" hidden>Save layout</button></div>
-  ${likeRow(v)}
+  ${tagRow(v)}${likeRow(v)}
   <div class="two" style="margin-top:32px"><section><h2 class="doto">Crits</h2>
    ${canCrit?`<form class="f" id="critForm" style="margin-bottom:20px">
      <label class="l"><span class="mono">Crit</span><textarea class="i" id="critText" maxlength="1200" placeholder="Leave a crit: what works, what would you push?">${esc(my.text||"")}</textarea></label>
