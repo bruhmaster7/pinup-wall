@@ -128,7 +128,8 @@ export async function makeTagger(T, model = MODEL) {
     let h = ""; for (let b = 0; b < 64; b += 4) { let n = 0; for (let k = 0; k < 4; k++) { const r = PROJ[b + k]; let s = 0; for (let d = 0; d < v.length; d++) s += r[d] * v[d]; n = n * 2 + (s > 0 ? 1 : 0); } h += n.toString(16); } return h; };
   // Tags and fingerprints for one image (a RawImage or URL). hint: the archive's caption for it.
   // sig (from CLIP) is too coarse to tell drawings apart; dh (from the pixels) is what finds repeated copies.
-  async function analyze(img, hint) { const im = typeof img === "string" ? await T.RawImage.read(img) : img;
+  // Scans with an alpha or CMYK channel (4 channels) or grey + alpha (2) are turned into plain RGB first.
+  async function analyze(img, hint) { let im = typeof img === "string" ? await T.RawImage.read(img) : img; try { if (im.channels !== 3 && im.channels !== 1) im = im.rgb(); } catch (e) {}
     const a = await tag(im, false, true, hint); let dh = ""; try { dh = await dhash(im); } catch (e) {} return { ...a, dh }; }
   // Tags for one image. Returns tag ids: type first, then style, material, elements.
   async function tag(img, debug, withSig, hint) {
