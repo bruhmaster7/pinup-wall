@@ -1178,7 +1178,7 @@ function bindMore(){if(xmIO){xmIO.disconnect();xmIO=null}const b=app.querySelect
   b.textContent="Loading more…";b.classList.add("xm");let busy=false;
   const more=async()=>{if(busy)return;busy=true;if(xmIO)xmIO.disconnect();const before=app.querySelectorAll(".card").length,y=scrollY;S.lim=(S.lim||60)+60;
     try{if(window.pwLive&&pwLive.more)await pwLive.more(S.view.v)}catch(e){}
-    render();scrollTo({top:y});if(app.querySelectorAll(".card").length<=before){xmEnd=S.view.v+"|"+S.lim;const nb=app.querySelector("[data-xmore]");if(nb)(nb.closest("p,div")||nb).style.display="none"}};
+    render();await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)));scrollTo({top:y});if(app.querySelectorAll(".card").length<=before){xmEnd=S.view.v+"|"+S.lim;const nb=app.querySelector("[data-xmore]");if(nb)(nb.closest("p,div")||nb).style.display="none"}};
   b.onclick=more;
   if("IntersectionObserver" in window){xmIO=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting))more()},{rootMargin:"900px 0px"});xmIO.observe(b)}}
 function vSmall(){const ps=smallProjects(),lim=S.lim||60;if(ps.length<lim&&window.pwLive&&pwLive.small&&!vSmall.busy){vSmall.busy=1;pwLive.small().then(()=>{vSmall.busy=0;if(S.view.v==="small"&&smallProjects().length>ps.length)render()}).catch(()=>vSmall.busy=0)}
