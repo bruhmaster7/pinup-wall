@@ -83,3 +83,4 @@ async def main():
             except Exception as e: print("failed:", w["name"], repr(e))
         open(os.path.join(OUT, "captions.md"), "w").write("\n".join(lines)); await b.close()
 asyncio.run(main())
+
