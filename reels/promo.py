@@ -6,6 +6,13 @@ from playwright.async_api import async_playwright
 import film2 as F
 SITE = F.SITE; OUT = F.OUT
 sl = lambda x: (re.sub(r"[^a-z0-9]+", "-", __import__("unicodedata").normalize("NFD", str(x).lower()).encode("ascii", "ignore").decode()).strip("-")[:48] or "x")
+def hk(k):
+    h = 2166136261
+    for ch in k: h = ((h ^ ord(ch)) * 16777619) & 0xFFFFFFFF
+    d, out = "0123456789abcdefghijklmnopqrstuvwxyz", ""
+    while True:
+        out = d[h % 36] + out; h //= 36
+        if not h: return out
 def get(path):
     with urllib.request.urlopen(urllib.request.Request(SITE + path, headers={"user-agent": "pinup.wall reels"}), timeout=60) as r: return json.loads(r.read())
 def pick_walls(n=6):
@@ -31,8 +38,9 @@ def pick_walls(n=6):
         if len(res) >= n: break
     return res
 async def one(cp, pg, w, i):
-    await F.fresh(pg)
-    await pg.evaluate("([k,p,n])=>openFromMap(k,p,n)", [w["k"], w["page"], w["name"]]); await F.wait(pg, 7000)
+    # the same deep link the search-engine pages use: /?k=<collection>#p-<hash of "pa:<collection>|<wall slug>">
+    await pg.goto(f"{SITE}?k={urllib.parse.quote(w['k'])}#p-{hk('pa:' + w['k'] + '|' + sl(w['name']))}", wait_until="networkidle"); await F.wait(pg, 9000)
+    await pg.add_style_tag(content="*{scroll-behavior:auto!important} ::-webkit-scrollbar{display:none}")
     await pg.evaluate("window.scrollTo(0,0)")
     for _ in range(20):
         if await pg.evaluate("()=>[...document.querySelectorAll('#wall img')].every(i=>i.complete)"): break
