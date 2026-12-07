@@ -53,8 +53,9 @@ async def one(cp, pg, w, i):
     kick = "[ " + " · ".join(x for x in [city, str(w["year"]) if w["year"] else ""] if x) + " ]" if (city or w["year"]) else "[ open archives ]"
     for f in range(int(2.2*30)):
         d = await cp.evaluate("([t,o])=>R.frame('hookW',t,o)", [f/30, {"name": name, "kicker": kick}]); r.enc.put(base64.b64decode(d.split(",")[1])); r.g += 1
-    wy = (await F.frac(pg, "#wall"))["y"]
-    await r.seg(4.6, [f"{w['n']} drawings.", "*Free."], "[ plans · sections · elevations ]", phone_in=True,
+    await pg.evaluate("()=>{const w=document.getElementById('wall');w.scrollIntoView({block:'start'});scrollBy(0,-70)}"); await F.wait(pg, 1500)
+    wy = await pg.evaluate("()=>{const r=document.getElementById('wall').getBoundingClientRect();return Math.min(.75,Math.max(.25,(r.top+Math.min(r.height,innerHeight-r.top)/2)/innerHeight))}")
+    await r.seg(4.6, [f"{w['n']}{'+' if w['n'] >= 30 else ''} drawings.", "*Free."], "[ plans · sections · elevations ]", phone_in=True,
                 zoom=lambda u: {"s": 1 + .7*F.eio(u/.5), "fx": .3 + .4*F.eio((u-.4)/.6), "fy": wy})
     if await F.frac(pg, "#wall .sheet"):
         await F.tap_then(r, "#wall .sheet", ["Zoom into", "*every sheet."], None, zoom={"s": 1.7, "fx": .3, "fy": wy}); await F.wait(pg, 6500)
@@ -77,10 +78,9 @@ async def main():
                 if not link: continue
                 name = re.split(r",\s*", w["name"])[0]; tags = [t for t in w["t"] if re.fullmatch(r"[a-z][a-z ]{2,20}", t)][:4]
                 lines += [f"## {i+1}. {w['name']}\n", f"**Video:** promo-{i+1}-{sl(name)}.mp4  \n**Link (put in bio / story link sticker):** {link}\n",
-                          f"**Caption:**\n\n{w['n']} free drawings of {w['name']}. Plans, sections and elevations from open archives, every sheet credited.\n\n"
+                          f"**Caption:**\n\n{w['n']}{'+' if w['n'] >= 30 else ''} free drawings of {w['name']}. Plans, sections and elevations from open archives, every sheet credited.\n\n"
                           f"Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall (link in bio).\n\n"
                           f"#architecture #architecturestudent #archistudent #precedentstudy #architecturaldrawing #floorplan #section {' '.join('#'+t.replace(' ','') for t in tags)}\n"]
             except Exception as e: print("failed:", w["name"], repr(e))
         open(os.path.join(OUT, "captions.md"), "w").write("\n".join(lines)); await b.close()
 asyncio.run(main())
-
