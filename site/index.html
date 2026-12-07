@@ -968,14 +968,14 @@ const linkOf=(o,id)=>SITE+"#p-"+hk(o+"|"+id);
 function shareProject(o,id){const url=linkOf(o,id);
   const done=()=>toast("Link copied.");const fail=()=>{const box=document.createElement("input");box.value=url;box.className="i";box.setAttribute("aria-label","Project link");box.style.cssText="position:fixed;left:50%;bottom:76px;transform:translateX(-50%);width:min(560px,90vw);z-index:95";document.body.appendChild(box);box.focus();box.select();toast("Copy the selected link.");setTimeout(()=>box.remove(),8000)};
   try{navigator.clipboard.writeText(url).then(done,fail)}catch(e){fail()}}
-function fromHash(){const h=location.hash.slice(1);if(!h.startsWith("p-"))return false;const t=h.slice(2);
+function fromHash(hh){const h=(hh||location.hash).slice(1);if(!h.startsWith("p-"))return false;const t=h.slice(2);
   for(const p of allProjects())if(hk(p.owner+"|"+p.id)===t){S.view={v:"project",uid:p.owner,id:p.id};return true}
   for(const a of S.precArch.values()){if(hk(a.id)===t){S.view={v:"profile",uid:a.id};return true}for(const c of a.projects.values())if(hk(a.id+"|"+c.id)===t){S.view={v:"project",uid:a.id,id:c.id};return true}}
   for(const c of S.archive.values())if(c&&c.id&&hk("archive|"+c.id)===t){S.view={v:"project",uid:"archive",id:c.id};return true}return false}
 // ?q=... opens the site with that search (links from videos, bios and search engines).
 (()=>{const q=new URLSearchParams(location.search).get("q");if(!q)return;let n=0;const go2=()=>{const i=document.getElementById("q");if(!i){if(n++<40)setTimeout(go2,250);return}i.value=q.slice(0,80);i.dispatchEvent(new Event("input",{bubbles:true}))};setTimeout(go2,600)})();
-(()=>{const k=new URLSearchParams(location.search).get("k");if(!k||!location.hash.startsWith("#p-"))return;let n=0;
-  const go=async()=>{if(!window.pwLive||!pwLive.deep){if(n++<40)return setTimeout(go,250);return}await pwLive.deep(k);let m=0;const t=setInterval(()=>{if(fromHash()){clearInterval(t);render()}else if(++m>40)clearInterval(t)},250)};go()})();
+(()=>{const k=new URLSearchParams(location.search).get("k"),want=location.hash;if(!k||!want.startsWith("#p-"))return;let n=0;
+  const go=async()=>{if(!window.pwLive||!pwLive.deep){if(n++<40)return setTimeout(go,250);return}await pwLive.deep(k);let m=0;const t=setInterval(()=>{if(fromHash(want)){clearInterval(t);render()}else if(++m>40)clearInterval(t)},250)};go()})();
 addEventListener("hashchange",()=>{if(history.state&&history.state.pw)return;if(fromHash())render()});
 addEventListener("popstate",e=>{const st=e.state&&e.state.pw;
   if(wallCtl&&wallCtl.dirty&&!confirmLeave()){try{history.pushState({pw:S.view,q:S.q||""},"",urlFor(S.view))}catch(x){}return}
