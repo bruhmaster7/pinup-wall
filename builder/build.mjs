@@ -452,7 +452,8 @@ for (let i = 0; i < entries.length; i += PAGE) await fs.writeFile(`${S_DIR}/${pa
         const ang = ((h >>> 0) % 3600) / 3600 * 2 * Math.PI, rad = 0.004 + (((h >>> 12) % 1000) / 1000) * 0.018; c = [+(t[0] + rad * Math.sin(ang)).toFixed(4), +(t[1] + rad * Math.cos(ang) / Math.max(.2, Math.cos(t[0] * Math.PI / 180))).toFixed(4)]; approx = 1; }
       if (!ki.has(e.k)) { ki.set(e.k, ks.length); ks.push(e.k); }
       const yr = (a && a.y) || +((String(w.sheets.map(x => x.s).join(" ")).match(/\b(1[2-9]\d\d)\b/) || [])[1] || 0);
-      pts.push(approx ? [c[0], c[1], yr, kind, ki.get(e.k), page, e.w[j] ? e.w[j].g : w.g, 1] : [c[0], c[1], yr, kind, ki.get(e.k), page, e.w[j] ? e.w[j].g : w.g]); }); });
+      const cv = w.sheets.find(x => /^(Drawing|Model)/.test(x.s || "")) || w.sheets[0];
+      pts.push([c[0], c[1], yr, kind, ki.get(e.k), page, e.w[j] ? e.w[j].g : w.g, approx, cv ? cv.src : ""]); }); });
   await fs.writeFile(`${OUT}/map.json`, JSON.stringify({ at: Date.now(), k: ks, w: pts })); if (pts.length) log(`Map: ${pts.length} walls with a pin (${pts.filter(x => x[7]).length} placed by town).`); }
 // Sitemaps for search engines: one URL per wall (/w/<collection>/<wall>), 40,000 per file, plus robots.txt.
 { const sl = x => String(x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "x";
