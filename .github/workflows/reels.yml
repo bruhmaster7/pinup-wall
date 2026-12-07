@@ -16,7 +16,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install playwright==1.48.0 && python -m playwright install --with-deps chromium
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-      - run: python reels/$(cat reels/run.txt)
+      - run: cd reels && python $(cat run.txt)
       - name: Commit the videos to this branch
         run: |
           git config user.name "pinup.wall reels" && git config user.email "actions@users.noreply.github.com"

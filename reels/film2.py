@@ -165,4 +165,4 @@ async def main():
             try: await fn(cp, pg)
             except Exception as e: print("reel failed:", fn.__name__, repr(e))
         await b.close()
-asyncio.run(main())
+if __name__ == "__main__": asyncio.run(main())

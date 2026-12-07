@@ -24,6 +24,18 @@ function hook(lines,kicker,t){c.fillStyle=BG;c.fillRect(0,0,W,H);{let r=11;const
 window.CARD={hookA:t=>hook(["Every","architecture","*precedent."],"[ free · open archives · credited ]",t),hookB:t=>hook(["Stuck on","a","*precedent?"],"",t),hookC:t=>hook(["Any wall,","now a","*reel."],"[ made in the browser ]",t),hookD:t=>hook(["Small","finds,","*big ideas."],"[ 28,000 sets of 1–4 drawings ]",t),
   stat:t=>{c.fillStyle="#1A1A1A";c.fillRect(0,0,W,H);txt("36,000+",W/2,H/2-60,F(900,170,"Doto"),"#F4F4F2","center",ease(t/.5));txt("precedent walls",W/2,H/2+30,F(500,50,"SG"),"#BDBDB8","center",ease((t-.2)/.5));
     txt("130,000+",W/2,H/2+230,F(900,120,"Doto"),"#F4F4F2","center",ease((t-.5)/.5));txt("drawings and photos, every one credited",W/2,H/2+310,F(500,40,"SG"),"#BDBDB8","center",ease((t-.7)/.5))},
-  end:t=>endCard(t)};
+  end:t=>endCard(t),
+  // Promo hook: "Free plans of / <building>", the name wrapped and sized to fit.
+  hookW:(t,o)=>{c.fillStyle=BG;c.fillRect(0,0,W,H);{let r=5;const R=()=>(r=(r*9301+49297)%233280)/233280;for(let i=0;i<30;i++){const x=R()*W,d=R()*1.2,y=-80+(H+160)*ease((t-d)/1.3)*(.3+R()*.7);if(t>d)pin(x,y,10+R()*12,.15+R()*.2)}}
+    let size=150,lines=[];const nm=o.name;for(;size>=70;size-=8){c.font=F(900,size,"Doto");lines=[];let ln="";for(const w of nm.split(" ")){const t2=ln?ln+" "+w:w;if(c.measureText(t2).width>W-120&&ln){lines.push(ln);ln=w}else ln=t2}lines.push(ln);if(lines.length<=3)break}
+    const top=H/2-60;txt(o.kicker||"",W/2,top-300,F(400,34,"SM"),MUTE,"center",ease(t/.4));txt(o.lead||"Free plans of",W/2,top-170,F(700,64,"SG"),INK,"center",ease((t-.05)/.4));
+    lines.forEach((l,i)=>txt(l,W/2,top+i*size*1.05-40*(1-ease((t-.2-i*.12)/.5)),F(900,size,"Doto"),RED,"center",ease((t-.2-i*.12)/.5)));pin(W/2,top-390,28*back((t-.6)/.5))},
+  stat2:t=>{c.fillStyle="#1A1A1A";c.fillRect(0,0,W,H);txt("38,000+",W/2,H/2-40,F(900,170,"Doto"),"#F4F4F2","center",ease(t/.4));txt("buildings with free drawings",W/2,H/2+50,F(500,50,"SG"),"#BDBDB8","center",ease((t-.2)/.4));
+    txt("plans · sections · elevations · every one credited",W/2,H/2+140,F(400,30,"SM"),"#9A9A96","center",ease((t-.5)/.4))},
+  cta:(t,o)=>{const a=ease(t/.4);c.fillStyle=BG;c.fillRect(0,0,W,H);c.save();c.globalAlpha=a;
+    txt("Find any",W/2,H*.30,F(900,120,"Doto"),INK,"center");txt("building's",W/2,H*.30+130,F(900,120,"Doto"),INK,"center");txt("plans.",W/2,H*.30+260,F(900,120,"Doto"),RED,"center");
+    c.font=F(900,96,"Doto");const lw=c.measureText("pinup.wall").width;txt("pinup.wall",W/2+30,H*.62,F(900,96,"Doto"),INK,"center");pin(W/2+30-lw/2-46,H*.62-30,24*back((t-.3)/.5));
+    rr(W/2-310,H*.62+60,620,96,48,INK);txt("pinup-wall.pages.dev",W/2,H*.62+122,F(400,36,"SM"),"#fff","center");
+    const b=.5+.5*Math.sin(t*5);txt("↑ link in bio · free, no sign-up",W/2,H*.62+230,F(500,36,"SG"),RED,"center",ease((t-.6)/.4)*(.7+.3*b));c.restore()}};
 window.R={load:async()=>{for(const f of [F(900,40,"Doto"),F(500,40,"SG"),F(700,40,"SG"),F(400,40,"SM")])await document.fonts.load(f)},
-  frame:(k,t)=>{CARD[k](t);return document.getElementById("c").toDataURL("image/jpeg",.92)}};
+  frame:(k,t,o)=>{CARD[k](t,o);return document.getElementById("c").toDataURL("image/jpeg",.92)}};
