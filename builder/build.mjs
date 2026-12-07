@@ -458,7 +458,9 @@ for (let i = 0; i < entries.length; i += PAGE) await fs.writeFile(`${S_DIR}/${pa
 // Sitemaps for search engines: one URL per wall (/w/<collection>/<wall>), 40,000 per file, plus robots.txt.
 { const sl = x => String(x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "x";
   const xe = x => x.replace(/&/g, "&amp;").replace(/</g, "&lt;"), urls = [];
-  for (const e of entries) for (const w of e.w) urls.push(`${SITE}/w/${encodeURIComponent(e.k)}/${sl(w.g)}`);
+  // Walls with the most drawings first; photo-only walls last.
+  const ws = []; for (const e of entries) for (const w of e.w) ws.push([w.n || 0, `${SITE}/w/${encodeURIComponent(e.k)}/${sl(w.g)}`]);
+  ws.sort((a, b) => b[0] - a[0]); for (const [, u] of ws) urls.push(u);
   await fs.mkdir("site/sitemaps", { recursive: true }); for (const f of await fs.readdir("site/sitemaps")) await fs.unlink("site/sitemaps/" + f).catch(() => {});
   const day = new Date().toISOString().slice(0, 10), files = [];
   for (let i = 0; i < urls.length; i += 40000) { const n = files.length; files.push(`${SITE}/sitemaps/${n}.xml`);

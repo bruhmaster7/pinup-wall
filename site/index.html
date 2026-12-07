@@ -10,7 +10,15 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="pinup.wall">
-<title>pinup.wall</title>
+<title>pinup.wall · free architecture drawings, plans and precedents</title>
+<meta name="description" content="Free plans, sections, elevations and photos of over 100,000 buildings from open archives, each pinned as a wall and credited. Search, browse the map, and pin up your own studio work for crits.">
+<link rel="canonical" href="https://pinup-wall.pages.dev/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="pinup.wall"><meta property="og:url" content="https://pinup-wall.pages.dev/">
+<meta property="og:title" content="pinup.wall · free architecture drawings and precedents">
+<meta property="og:description" content="Plans, sections, elevations and photos of 100,000+ buildings from open archives. Free, credited, searchable, on a map.">
+<meta property="og:image" content="https://pinup-wall.pages.dev/img/og.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"pinup.wall","url":"https://pinup-wall.pages.dev/","potentialAction":{"@type":"SearchAction","target":"https://pinup-wall.pages.dev/?q={search_term_string}","query-input":"required name=search_term_string"}}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Doto:wght@900&family=Space+Grotesk:wght@500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -964,6 +972,8 @@ function fromHash(){const h=location.hash.slice(1);if(!h.startsWith("p-"))return
   for(const p of allProjects())if(hk(p.owner+"|"+p.id)===t){S.view={v:"project",uid:p.owner,id:p.id};return true}
   for(const a of S.precArch.values()){if(hk(a.id)===t){S.view={v:"profile",uid:a.id};return true}for(const c of a.projects.values())if(hk(a.id+"|"+c.id)===t){S.view={v:"project",uid:a.id,id:c.id};return true}}
   for(const c of S.archive.values())if(c&&c.id&&hk("archive|"+c.id)===t){S.view={v:"project",uid:"archive",id:c.id};return true}return false}
+// ?q=... opens the site with that search (links from videos, bios and search engines).
+(()=>{const q=new URLSearchParams(location.search).get("q");if(!q)return;let n=0;const go2=()=>{const i=document.getElementById("q");if(!i){if(n++<40)setTimeout(go2,250);return}i.value=q.slice(0,80);i.dispatchEvent(new Event("input",{bubbles:true}))};setTimeout(go2,600)})();
 (()=>{const k=new URLSearchParams(location.search).get("k");if(!k||!location.hash.startsWith("#p-"))return;let n=0;
   const go=async()=>{if(!window.pwLive||!pwLive.deep){if(n++<40)return setTimeout(go,250);return}await pwLive.deep(k);let m=0;const t=setInterval(()=>{if(fromHash()){clearInterval(t);render()}else if(++m>40)clearInterval(t)},250)};go()})();
 addEventListener("hashchange",()=>{if(history.state&&history.state.pw)return;if(fromHash())render()});
@@ -1155,7 +1165,9 @@ function vSearch(){
   const res=[];
   for(const p of projects){const cs=critsFor(p.owner,p.id).filter(c=>c.text).map(c=>c.text).join(" ");
     const f=[[toks((p.sheets||[]).map(x=>x.credit?x.t:"").join(" ")),isPA(p.owner)?4:0],[toks(p.title),5],[toks(discOf(p)),3],[toks(p.kind),2],[toks(p.blurb),2],[toks(p.school),1.5],[toks(p.owner==="archive"?"":nameOf(p.owner)),2.5],[toks((p.sheets||[]).map(x=>x.t+" "+x.s).join(" ")),1.8],[toks((p.sheets||[]).map(x=>x.k||"").join(" ")),3],[toks(cs),1],[toks(p.year),1]];
-    const r=scoreDoc(f,qts);if(r.score>=.9){const st=stats(p.owner,p.id);res.push({p,score:r.score+st.likes*.05+st.avg*.04,hits:r.hits})}}
+    const r=scoreDoc(f,qts);if(r.score>=.9){const st=stats(p.owner,p.id);
+      // Drawings first: walls with more drawings rank higher; photo-only walls come after drawing walls that match as well.
+      const dw=isPA(p.owner)?(isPhotoSet(p.owner)?.7:1+.3*Math.min(nDraw(p),10)/10):1;res.push({p,score:r.score*dw+st.likes*.05+st.avg*.04,hits:r.hits})}}
   res.sort((a,b)=>b.score-a.score);
   const shown=byDisc(res.map(r=>r.p)).filter(dtOk);const hitsOf=new Map(res.map(r=>[r.p,r.hits]));
   const ppl=[...S.profiles.keys()].map(uid=>{const p=S.profiles.get(uid)||{};return{uid,...scoreDoc([[toks(nameOf(uid)),5],[toks(p.school),2],[toks(p.bio),1.5]],qts)}}).filter(x=>x.score>=1).sort((a,b)=>b.score-a.score).slice(0,8);
