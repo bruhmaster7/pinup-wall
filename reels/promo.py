@@ -45,7 +45,9 @@ async def one(cp, pg, w, i):
     for _ in range(20):
         if await pg.evaluate("()=>[...document.querySelectorAll('#wall img')].every(i=>i.complete)"): break
         await F.wait(pg, 500)
-    if not await F.frac(pg, "#wall"): print("no wall for", w["name"]); return None
+    if not await F.frac(pg, "#wall"):
+        print("no wall for", w["name"], await pg.evaluate("()=>location.href"), await pg.evaluate("()=>(document.querySelector('#app h1')||{}).textContent"), await pg.evaluate("()=>document.getElementById('app').innerText.slice(0,200)"))
+        return None
     name = re.split(r",\s*", w["name"])[0]; city = ", ".join(re.split(r",\s*", w["name"])[1:])
     r = F.Reel(cp, pg, f"promo-{i+1}-{sl(name)}")
     kick = "[ " + " · ".join(x for x in [city, str(w["year"]) if w["year"] else ""] if x) + " ]" if (city or w["year"]) else "[ open archives ]"
