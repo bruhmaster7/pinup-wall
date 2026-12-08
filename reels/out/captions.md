@@ -7,7 +7,7 @@
 
 **Caption:**
 
-30 free drawings of Castolon. Plans, sections and elevations from open archives, every sheet credited.
+30+ free drawings of Castolon. Plans, sections and elevations from open archives, every sheet credited.
 
 Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall (link in bio).
 
@@ -20,7 +20,7 @@ Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall
 
 **Caption:**
 
-30 free drawings of Schwetzingen Palace. Plans, sections and elevations from open archives, every sheet credited.
+30+ free drawings of Schwetzingen Palace. Plans, sections and elevations from open archives, every sheet credited.
 
 Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall (link in bio).
 
@@ -33,7 +33,7 @@ Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall
 
 **Caption:**
 
-30 free drawings of Bastille. Plans, sections and elevations from open archives, every sheet credited.
+30+ free drawings of Bastille. Plans, sections and elevations from open archives, every sheet credited.
 
 Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall (link in bio).
 
@@ -46,7 +46,7 @@ Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall
 
 **Caption:**
 
-30 free drawings of Lincoln Cathedral. Plans, sections and elevations from open archives, every sheet credited.
+30+ free drawings of Lincoln Cathedral. Plans, sections and elevations from open archives, every sheet credited.
 
 Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall (link in bio).
 
@@ -59,7 +59,7 @@ Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall
 
 **Caption:**
 
-30 free drawings of Grote of Sint-Jacobskerk. Plans, sections and elevations from open archives, every sheet credited.
+30+ free drawings of Grote of Sint-Jacobskerk. Plans, sections and elevations from open archives, every sheet credited.
 
 Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall (link in bio).
 
@@ -72,7 +72,7 @@ Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall
 
 **Caption:**
 
-30 free drawings of Castillo San Felipe del Morro. Plans, sections and elevations from open archives, every sheet credited.
+30+ free drawings of Castillo San Felipe del Morro. Plans, sections and elevations from open archives, every sheet credited.
 
 Need precedents for studio? Search 38,000+ buildings with drawings at pinup.wall (link in bio).
 
